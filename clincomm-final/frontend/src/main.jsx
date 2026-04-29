@@ -71,10 +71,21 @@ if (typeof window !== 'undefined' && !window.storage) {
 // ─────────────────────────────────────────────────────────────
 
 const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1/messages';
+function shouldUsePagesProxy() {
+  return typeof window !== 'undefined' && (
+    window.location.hostname === 'clincomm.pages.dev'
+    || window.location.hostname.endsWith('.clincomm.pages.dev')
+  );
+}
+
 const DEFAULT_BACKEND_BASE = typeof window !== 'undefined'
   ? `${window.location.protocol}//${window.location.hostname}:4000`
   : 'http://localhost:4000';
-const BACKEND_BASE = (import.meta.env.VITE_API_BASE_URL || DEFAULT_BACKEND_BASE).replace(/\/$/, '');
+const BACKEND_BASE = (
+  shouldUsePagesProxy()
+    ? window.location.origin
+    : (import.meta.env.VITE_API_BASE_URL || DEFAULT_BACKEND_BASE)
+).replace(/\/$/, '');
 const PROXY_TOKEN = import.meta.env.VITE_PROXY_ACCESS_TOKEN || '';
 
 const ORIGINAL_FETCH = window.fetch.bind(window);

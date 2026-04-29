@@ -12,10 +12,20 @@
 // rehydrate via /api/auth/me without keeping JWTs in localStorage.
 // ─────────────────────────────────────────────────────────────
 
+function shouldUsePagesProxy() {
+  if (typeof window === 'undefined') return false;
+  return window.location.hostname === 'clincomm.pages.dev'
+    || window.location.hostname.endsWith('.clincomm.pages.dev');
+}
+
 const DEFAULT_API_BASE = typeof window !== 'undefined'
   ? `${window.location.protocol}//${window.location.hostname}:4000`
   : 'http://localhost:4000';
-const API_BASE = (import.meta?.env?.VITE_API_BASE_URL || DEFAULT_API_BASE).replace(/\/$/, '');
+const API_BASE = (
+  shouldUsePagesProxy()
+    ? window.location.origin
+    : (import.meta?.env?.VITE_API_BASE_URL || DEFAULT_API_BASE)
+).replace(/\/$/, '');
 
 const ACCESS_TOKEN_STORAGE = String(
   import.meta?.env?.VITE_ACCESS_TOKEN_STORAGE || (import.meta?.env?.DEV ? 'local' : 'memory')
