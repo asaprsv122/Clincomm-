@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import { pinoHttp } from 'pino-http';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { env, corsOrigins } from './lib/env.js';
+import { env, corsOrigins, isAllowedCorsOrigin } from './lib/env.js';
 import { logger } from './lib/logger.js';
 import { errorHandler } from './middleware/auth.js';
 import { authRouter } from './routes/auth.js';
@@ -73,7 +73,7 @@ app.use(cors({
   origin: (origin, cb) => {
     // Allow requests with no origin (server-to-server, curl, Electron file://)
     if (!origin) return cb(null, true);
-    if (corsOrigins.includes(origin)) return cb(null, true);
+    if (isAllowedCorsOrigin(origin)) return cb(null, true);
     return cb(new Error(`CORS: origin not allowed: ${origin}`));
   },
   credentials: true,
@@ -82,7 +82,7 @@ app.use((req, res, next) => {
   if (!req.path.startsWith('/api/')) return next();
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const origin = req.headers.origin;
-  if (origin && !corsOrigins.includes(origin)) {
+  if (origin && !isAllowedCorsOrigin(origin)) {
     return res.status(403).json({ error: { code: 'bad_origin', message: 'Request origin is not allowed' } });
   }
   next();

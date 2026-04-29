@@ -88,3 +88,17 @@ export const corsOrigins = Array.from(new Set([
   env.FRONTEND_BASE_URL,
   ...deploymentCorsOrigins,
 ]));
+
+export function isAllowedCorsOrigin(origin: string): boolean {
+  if (corsOrigins.includes(origin)) return true;
+
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' && (
+      url.hostname === 'clincomm.pages.dev' ||
+      url.hostname.endsWith('.clincomm.pages.dev')
+    );
+  } catch {
+    return false;
+  }
+}
