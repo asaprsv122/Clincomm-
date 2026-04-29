@@ -14,8 +14,12 @@ export function AuthProvider({ children }) {
 
   // Re-fetch /me on mount. School-pilot builds keep access tokens in memory,
   // so a page reload may have no JS-readable token even though HttpOnly auth
-  // cookies are still valid. The api client will refresh once on 401.
+  // cookies are still valid. If there is no cached identity, show the login
+  // screen immediately and let cookie rehydration finish in the background.
   useEffect(() => {
+    const hasCachedIdentity = api.hasCachedIdentity();
+    if (!hasCachedIdentity) setLoading(false);
+
     api.get('/api/auth/me', { schema: UserSchema })
       .then((data) => {
         setUser(data);
@@ -25,7 +29,9 @@ export function AuthProvider({ children }) {
         tokens.clear();
         setUser(null);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (hasCachedIdentity) setLoading(false);
+      });
   }, []);
 
   // Listen for auto-logout from the api client

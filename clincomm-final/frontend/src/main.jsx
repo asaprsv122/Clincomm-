@@ -12,8 +12,6 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import StudentApp from './App.jsx';
-import EducatorApp from './Educator.jsx';
 import { runtimeConfig } from './lib/runtimeConfig.js';
 
 // ─────────────────────────────────────────────────────────────
@@ -116,11 +114,14 @@ if (import.meta.env.DEV) {
 // runtime feature flags.
 // ─────────────────────────────────────────────────────────────
 
-import AdminApp from './Admin.jsx';
-import Login from './pages/Login.jsx';
-import LtiCallback from './pages/LtiCallback.jsx';
 import { AuthProvider, useAuth } from './lib/AuthContext.jsx';
 import { api } from './lib/apiClient.js';
+
+const StudentApp = React.lazy(() => import('./App.jsx'));
+const EducatorApp = React.lazy(() => import('./Educator.jsx'));
+const AdminApp = React.lazy(() => import('./Admin.jsx'));
+const Login = React.lazy(() => import('./pages/Login.jsx'));
+const LtiCallback = React.lazy(() => import('./pages/LtiCallback.jsx'));
 
 // Make the api client reachable from App.jsx / Educator.jsx (they don't import it directly
 // because they're large existing files — cleaner to expose it on window).
@@ -153,36 +154,46 @@ class ErrorBoundary extends React.Component {
   }
 }
 
+function LoadingScreen() {
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: '#fff',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div style={{ width: 12, height: 12, borderRadius: '50%', background: '#0071e3',
+                    animation: 'loadDot 1.2s ease-in-out infinite' }} />
+      <style>{`@keyframes loadDot { 0%,100% { opacity: 0.3; transform: scale(1); } 50% { opacity: 1; transform: scale(1.2); } }`}</style>
+    </div>
+  );
+}
+
+function AppFrame({ children }) {
+  return (
+    <React.Suspense fallback={<LoadingScreen />}>
+      {children}
+    </React.Suspense>
+  );
+}
+
 // The requires-auth app shell: shows Login, then routes by user role automatically
 function GatedApp() {
   const { user, loading } = useAuth();
-  if (loading) {
-    return (
-      <div style={{ position: 'fixed', inset: 0, background: '#fff',
-                    display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <div style={{ width: 12, height: 12, borderRadius: '50%', background: '#0071e3',
-                      animation: 'loadDot 1.2s ease-in-out infinite' }} />
-        <style>{`@keyframes loadDot { 0%,100% { opacity: 0.3; transform: scale(1); } 50% { opacity: 1; transform: scale(1.2); } }`}</style>
-      </div>
-    );
-  }
-  if (!user) return <Login />;
+  if (loading) return <LoadingScreen />;
+  if (!user) return <AppFrame><Login /></AppFrame>;
   // Route by role — no more ?mode= needed
   const Component = user.role === 'ADMIN' ? AdminApp :
                     user.role === 'EDUCATOR' ? EducatorApp : StudentApp;
-  return <ErrorBoundary><Component /></ErrorBoundary>;
+  return <ErrorBoundary><AppFrame><Component /></AppFrame></ErrorBoundary>;
 }
 
 // For LTI callback: set tokens, then forward to student or educator depending on user.role
 function LtiRouter() {
   const { user } = useAuth();
   const [ready, setReady] = React.useState(false);
-  if (!ready) return <ErrorBoundary><LtiCallback onReady={() => setReady(true)} /></ErrorBoundary>;
-  if (!user) return <Login />;
+  if (!ready) return <ErrorBoundary><AppFrame><LtiCallback onReady={() => setReady(true)} /></AppFrame></ErrorBoundary>;
+  if (!user) return <AppFrame><Login /></AppFrame>;
   // After LTI login, route by role
   const Component = user.role === 'ADMIN' ? AdminApp :
                     user.role === 'EDUCATOR' ? EducatorApp : StudentApp;
-  return <ErrorBoundary><Component /></ErrorBoundary>;
+  return <ErrorBoundary><AppFrame><Component /></AppFrame></ErrorBoundary>;
 }
 
 let RootApp;
@@ -190,7 +201,7 @@ if (LTI) {
   RootApp = LtiRouter;
 } else {
   const allowAnon = runtimeConfig.allowAnonymousDemo && (params.get('demo') === '1' || params.get('anon') === '1');
-  RootApp = () => allowAnon ? <StudentApp /> : <GatedApp />;
+  RootApp = () => allowAnon ? <AppFrame><StudentApp /></AppFrame> : <GatedApp />;
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(
