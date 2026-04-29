@@ -1,0 +1,19 @@
+# ─────────────────────────────────────────────────────────────
+# Cloudflare Worker configuration
+# ─────────────────────────────────────────────────────────────
+# Deployed URL: https://<name>.<your-cf-username>.workers.dev
+#
+# Secrets (set with `wrangler secret put <NAME>`, never commit):
+#   ANTHROPIC_KEY        Anthropic API key
+#   PROXY_ACCESS_TOKEN   Shared secret the frontend sends as Bearer token
+#
+# Vars below are committed — they are not sensitive. Update ALLOWED_ORIGINS
+# to the exact origins of your frontend (comma-separated, no trailing slash).
+# ─────────────────────────────────────────────────────────────
+
+name = "clincomm-proxy"
+main = "worker/index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+ALLOWED_ORIGINS = "http://localhost:5173"

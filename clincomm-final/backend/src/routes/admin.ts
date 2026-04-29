@@ -1,0 +1,781 @@
+// ─────────────────────────────────────────────────────────────
+// Admin routes
+// ─────────────────────────────────────────────────────────────
+
+import { Router } from 'express';
+import { z } from 'zod';
+import argon2 from 'argon2';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
+import { prisma } from '../lib/prisma.js';
+import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
+import { audit } from '../middleware/audit.js';
+import { encryptField, decryptField, maskKey } from '../lib/crypto.js';
+import { callLLM, providerForModel, LLMError, type Provider } from '../lib/llm.js';
+import { env } from '../lib/env.js';
+import { getRateLimitStoreStatus } from '../middleware/rateLimit.js';
+import { assertSafeOutboundUrl, UrlSafetyError } from '../lib/urlSafety.js';
+import { DEFAULT_RUBRIC_VERSION, SCENARIO_CATALOG_VERSION, SCENARIO_REGISTRY } from '../lib/scenarios.js';
+
+export const adminRouter = Router();
+
+// All admin endpoints require ADMIN role (some allow EDUCATOR too where noted)
+adminRouter.use(requireAuth);
+
+// ─────────── Institution ───────────
+adminRouter.get('/institution', requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const inst = await prisma.institution.findUnique({
+      where: { id: req.auth!.institutionId },
+      select: {
+        id: true,
+        name: true,
+        shortCode: true,
+        department: true,
+        country: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: { select: { users: true, cohorts: true, ltiPlatforms: true } },
+      },
+    });
+    if (!inst) throw new HttpError(404);
+    res.json({ institution: inst });
+  } catch (err) { next(err); }
+});
+
+
+// ─────────── School pilot readiness ───────────
+// Gives institution admins a concise, non-secret checklist before inviting a
+// school cohort to a real pilot. This is intentionally scoped to the current
+// institution and avoids returning API keys or token material.
+type ReadinessStatus = 'pass' | 'warn' | 'fail';
+function readinessCheck(
+  id: string,
+  label: string,
+  status: ReadinessStatus,
+  detail: string,
+  action?: string,
+) {
+  return { id, label, status, detail, action };
+}
+
+adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const institutionId = req.auth!.institutionId;
+    const [inst, usersByRole, cohorts, ltiPlatforms, recentSessions, pendingReview, flaggedReview, recentAudits, openDataRequests] = await Promise.all([
+      prisma.institution.findUnique({
+        where: { id: institutionId },
+        select: {
+          id: true,
+          name: true,
+          shortCode: true,
+          llmProvider: true,
+          llmApiKeyCipher: true,
+          llmDefaultModel: true,
+          llmMonthlyBudgetUsd: true,
+          llmMonthlyUsageUsd: true,
+        },
+      }),
+      prisma.user.groupBy({ by: ['role'], where: { institutionId, isActive: true }, _count: { _all: true } }),
+      prisma.cohort.count({ where: { institutionId, isArchived: false } }),
+      prisma.ltiPlatform.count({ where: { institutionId } }),
+      prisma.session.count({
+        where: {
+          user: { institutionId },
+          completedAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+        },
+      }),
+      prisma.session.count({ where: { user: { institutionId }, facultyReviewStatus: 'PENDING' } }),
+      prisma.session.count({ where: { user: { institutionId }, facultyReviewStatus: 'FLAGGED' } }),
+      prisma.auditLog.count({
+        where: {
+          institutionId,
+          createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+        },
+      }),
+      prisma.dataRequest.count({
+        where: { institutionId, status: { in: ['REQUESTED', 'IN_REVIEW'] } },
+      }),
+    ]);
+    if (!inst) throw new HttpError(404, 'Institution not found');
+
+    let migrationCount: number | null = null;
+    try {
+      const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`SELECT COUNT(*)::bigint AS count FROM _prisma_migrations`;
+      migrationCount = Number(rows[0]?.count ?? 0);
+    } catch {
+      migrationCount = null;
+    }
+
+    const roleCount = Object.fromEntries(usersByRole.map((r) => [r.role, r._count._all]));
+    const studentCount = Number(roleCount.STUDENT || 0);
+    const educatorCount = Number(roleCount.EDUCATOR || 0);
+    const adminCount = Number(roleCount.ADMIN || 0);
+    const llmConfigured = Boolean(inst.llmProvider && inst.llmApiKeyCipher);
+    const budgetConfigured = inst.llmMonthlyBudgetUsd != null;
+    const budgetExceeded = budgetConfigured && inst.llmMonthlyUsageUsd >= (inst.llmMonthlyBudgetUsd || 0);
+
+    const rateLimitStore = getRateLimitStoreStatus();
+
+    const checks = [
+      readinessCheck(
+        'server-evaluation',
+        'Backend-signed evaluation',
+        env.EVALUATION_REQUIRE_SIGNED ? 'pass' : (env.NODE_ENV === 'production' ? 'fail' : 'warn'),
+        env.EVALUATION_REQUIRE_SIGNED
+          ? 'Session scores require a backend-issued evaluation token.'
+          : 'Session scores can be accepted without a backend-issued evaluation token.',
+        env.EVALUATION_REQUIRE_SIGNED ? undefined : 'Set EVALUATION_REQUIRE_SIGNED=true before a school pilot.',
+      ),
+      readinessCheck(
+        'ai-provider',
+        'Institution AI provider',
+        llmConfigured ? (budgetExceeded ? 'warn' : 'pass') : 'fail',
+        llmConfigured
+          ? `${inst.llmProvider} configured${inst.llmDefaultModel ? ` · model ${inst.llmDefaultModel}` : ''}${budgetConfigured ? ` · $${inst.llmMonthlyUsageUsd.toFixed(2)} / $${inst.llmMonthlyBudgetUsd!.toFixed(2)}` : ' · no monthly cap'}`
+          : 'No institution AI provider/API key is configured.',
+        llmConfigured ? (budgetExceeded ? 'Increase/reset the monthly budget before students begin.' : undefined) : 'Open AI Provider and set the institution key.',
+      ),
+      readinessCheck(
+        'active-admin',
+        'Active admin account',
+        adminCount >= 1 ? 'pass' : 'fail',
+        `${adminCount} active admin account(s).`,
+        adminCount >= 1 ? undefined : 'Create at least one admin account for the institution.',
+      ),
+      readinessCheck(
+        'educator-account',
+        'Educator account',
+        educatorCount >= 1 ? 'pass' : 'warn',
+        `${educatorCount} active educator account(s).`,
+        educatorCount >= 1 ? undefined : 'Create the course educator before importing students.',
+      ),
+      readinessCheck(
+        'student-roster',
+        'Student roster',
+        studentCount >= 1 ? 'pass' : 'warn',
+        `${studentCount} active student account(s).`,
+        studentCount >= 1 ? undefined : 'Import a small pilot roster before launch.',
+      ),
+      readinessCheck(
+        'cohort-setup',
+        'Cohort setup',
+        cohorts >= 1 ? 'pass' : 'warn',
+        `${cohorts} active cohort(s).`,
+        cohorts >= 1 ? undefined : 'Create at least one cohort and assign students.',
+      ),
+      readinessCheck(
+        'lti',
+        'LTI platform',
+        ltiPlatforms >= 1 ? 'pass' : 'warn',
+        `${ltiPlatforms} LTI platform registration(s).`,
+        ltiPlatforms >= 1 ? undefined : 'Register Canvas/Moodle/Blackboard if the pilot will launch from an LMS.',
+      ),
+      readinessCheck(
+        'scenario-catalog',
+        'Scenario/rubric catalog',
+        SCENARIO_REGISTRY.length > 0 ? 'pass' : 'fail',
+        `${SCENARIO_REGISTRY.length} scenario(s) · catalog ${SCENARIO_CATALOG_VERSION} · rubric ${DEFAULT_RUBRIC_VERSION}.`,
+        SCENARIO_REGISTRY.length > 0 ? undefined : 'Populate the canonical scenario catalog before assigning practice.',
+      ),
+      readinessCheck(
+        'privacy-requests',
+        'Student data request workflow',
+        'pass',
+        openDataRequests > 0 ? openDataRequests + ' open export/delete request(s).' : 'Export/delete request workflow is enabled.',
+        openDataRequests > 0 ? 'Review open privacy requests before the pilot checkpoint.' : undefined,
+      ),
+      readinessCheck(
+        'retention',
+        'Retention policy',
+        env.RETENTION_PURGE_DRY_RUN_DEFAULT ? 'pass' : 'warn',
+        `Sessions: ${env.SESSION_RETENTION_DAYS} days · exports: ${env.EXPORT_RETENTION_DAYS} days · purge dry-run default: ${env.RETENTION_PURGE_DRY_RUN_DEFAULT ? 'on' : 'off'}.`,
+        env.RETENTION_PURGE_DRY_RUN_DEFAULT ? undefined : 'Use dry-run as the default during pilot setup.',
+      ),
+      readinessCheck(
+        'migrations',
+        'Database migrations',
+        migrationCount && migrationCount > 0 ? 'pass' : 'warn',
+        migrationCount == null ? 'Could not read _prisma_migrations.' : `${migrationCount} migration record(s) found.`,
+        migrationCount && migrationCount > 0 ? undefined : 'Run prisma migrate deploy before inviting a cohort.',
+      ),
+      readinessCheck(
+        'shared-rate-limit-store',
+        'Shared rate-limit store',
+        rateLimitStore.shared && rateLimitStore.healthy ? 'pass' : (env.REDIS_URL ? 'fail' : 'warn'),
+        rateLimitStore.shared
+          ? 'Using ' + rateLimitStore.kind + ' shared store · ' + (rateLimitStore.healthy ? 'healthy' : 'unhealthy: ' + (rateLimitStore.error || 'connection failed'))
+          : 'Using in-process rate limiting only.',
+        rateLimitStore.shared && rateLimitStore.healthy
+          ? undefined
+          : (env.REDIS_URL ? 'Fix Redis connectivity before a multi-instance pilot.' : 'Set REDIS_URL to enable shared rate limiting for multi-instance or high-traffic pilots.'),
+      ),
+      readinessCheck(
+        'node-env',
+        'Runtime mode',
+        env.NODE_ENV === 'production' ? 'pass' : 'warn',
+        `NODE_ENV=${env.NODE_ENV}.`,
+        env.NODE_ENV === 'production' ? undefined : 'Use NODE_ENV=production for a school-facing trial environment.',
+      ),
+    ];
+
+    const summary = checks.reduce((acc, c) => {
+      acc[c.status] += 1;
+      return acc;
+    }, { pass: 0, warn: 0, fail: 0 } as Record<ReadinessStatus, number>);
+
+    await audit(req, 'admin.readiness.view', { type: 'institution', id: institutionId });
+
+    res.json({
+      checkedAt: new Date().toISOString(),
+      institution: { id: inst.id, name: inst.name, shortCode: inst.shortCode },
+      summary: {
+        ...summary,
+        pilotReady: summary.fail === 0,
+      },
+      counts: {
+        students: studentCount,
+        educators: educatorCount,
+        admins: adminCount,
+        cohorts,
+        ltiPlatforms,
+        recentSessions,
+        pendingReview,
+        flaggedReview,
+        recentAudits,
+        openDataRequests,
+        scenarios: SCENARIO_REGISTRY.length,
+      },
+      checks,
+    });
+  } catch (err) { next(err); }
+});
+
+// ─────────── Users ───────────
+adminRouter.get('/users', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const { role, q, cursor } = req.query as Record<string, string>;
+    const limit = z.coerce.number().int().min(1).max(200).catch(50).parse(req.query.limit);
+    const roleFilter = z.enum(['STUDENT', 'EDUCATOR', 'ADMIN']).optional().parse(role || undefined);
+    const where: any = { institutionId: req.auth!.institutionId };
+    if (roleFilter) where.role = roleFilter;
+    if (q) {
+      where.OR = [
+        { email: { contains: q, mode: 'insensitive' } },
+        { displayName: { contains: q, mode: 'insensitive' } },
+        { studentNumber: { contains: q, mode: 'insensitive' } },
+      ];
+    }
+    const users = await prisma.user.findMany({
+      where,
+      take: limit,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      orderBy: [{ role: 'asc' }, { displayName: 'asc' }],
+      select: {
+        id: true, email: true, displayName: true, studentNumber: true,
+        role: true, isActive: true, createdAt: true,
+        ltiPlatformId: true,
+        _count: { select: { sessions: true, memberships: true } },
+      },
+    });
+    const nextCursor = users.length === limit ? users[users.length - 1].id : null;
+    res.json({ users, nextCursor });
+  } catch (err) { next(err); }
+});
+
+const createUserSchema = z.object({
+  email: z.string().email(),
+  displayName: z.string().min(1),
+  studentNumber: z.string().optional(),
+  role: z.enum(['STUDENT', 'EDUCATOR', 'ADMIN']).default('STUDENT'),
+  password: z.string().min(8).optional(),  // optional if SSO-only
+});
+
+adminRouter.post('/users', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const body = createUserSchema.parse(req.body);
+    const pwHash = body.password ? await argon2.hash(body.password) : null;
+    const user = await prisma.user.create({
+      data: {
+        institutionId: req.auth!.institutionId,
+        email: body.email.toLowerCase(),
+        displayName: body.displayName,
+        studentNumber: body.studentNumber,
+        role: body.role,
+        passwordHash: pwHash,
+      },
+    });
+    await audit(req, 'admin.user.create', { type: 'user', id: user.id });
+    res.status(201).json({ user });
+  } catch (err) { next(err); }
+});
+
+adminRouter.patch('/users/:id', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const schema = z.object({
+      displayName: z.string().optional(),
+      role: z.enum(['STUDENT', 'EDUCATOR', 'ADMIN']).optional(),
+      isActive: z.boolean().optional(),
+      password: z.string().min(8).optional(),
+    });
+    const body = schema.parse(req.body);
+    const data: any = { ...body };
+    if (body.password) {
+      data.passwordHash = await argon2.hash(body.password);
+      delete data.password;
+    }
+    const user = await prisma.user.findFirst({
+      where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
+    });
+    if (!user) throw new HttpError(404);
+    const updated = await prisma.user.update({
+      where: { id: user.id },
+      data,
+    });
+    await audit(req, 'admin.user.update', { type: 'user', id: user.id, metadata: { fields: Object.keys(body) } });
+    res.json({ user: updated });
+  } catch (err) { next(err); }
+});
+
+// ─────────── Bulk CSV import ───────────
+// Body: { csv: "email,displayName,studentNumber,role,password\nfoo@...,..." }
+// or an array of {email, displayName, ...}
+const bulkImportSchema = z.object({
+  users: z.array(createUserSchema).optional(),
+  csv: z.string().optional(),
+  defaultPassword: z.string().optional(),
+});
+
+function parseCsv(text: string): Record<string, string>[] {
+  const lines = text.trim().split(/\r?\n/);
+  if (!lines.length) return [];
+  const cols = splitCsvLine(lines[0]).map((c) => c.trim());
+  return lines.slice(1).map((line) => {
+    const vals = splitCsvLine(line);
+    const obj: Record<string, string> = {};
+    cols.forEach((c, i) => { obj[c] = (vals[i] ?? '').trim(); });
+    return obj;
+  });
+}
+
+function splitCsvLine(line: string): string[] {
+  // Handles simple quoted commas
+  const out: string[] = [];
+  let cur = '', inQ = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+      else inQ = !inQ;
+    } else if (ch === ',' && !inQ) { out.push(cur); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+function parseOptionalDate(value: string | undefined, label: string): Date | undefined {
+  if (!value) return undefined;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new HttpError(400, `Invalid ${label} date`);
+  }
+  return date;
+}
+
+adminRouter.post('/users/import', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const body = bulkImportSchema.parse(req.body);
+    let rows: Array<z.infer<typeof createUserSchema>> = [];
+    if (body.users) rows = body.users;
+    else if (body.csv) {
+      const parsed = parseCsv(body.csv);
+      rows = parsed.map((r) => ({
+        email: r.email,
+        displayName: r.displayName || r.name || '',
+        studentNumber: r.studentNumber || undefined,
+        role: ((r.role || 'STUDENT').toUpperCase() as any),
+        password: r.password || body.defaultPassword,
+      })).map((r) => createUserSchema.parse(r));
+    }
+
+    const defaultPwHash = body.defaultPassword ? await argon2.hash(body.defaultPassword) : null;
+    const errors: Array<{ email: string; reason: string }> = [];
+    const created: string[] = [];
+    for (const r of rows) {
+      try {
+        const pwHash = r.password ? await argon2.hash(r.password) : defaultPwHash;
+        const u = await prisma.user.create({
+          data: {
+            institutionId: req.auth!.institutionId,
+            email: r.email.toLowerCase(),
+            displayName: r.displayName,
+            studentNumber: r.studentNumber,
+            role: r.role,
+            passwordHash: pwHash,
+          },
+        });
+        created.push(u.id);
+      } catch (e: any) {
+        errors.push({ email: r.email, reason: e.code === 'P2002' ? 'Already exists' : e.message });
+      }
+    }
+    await audit(req, 'admin.user.bulkImport', { metadata: { requested: rows.length, created: created.length, errors: errors.length } });
+    res.json({ attempted: rows.length, created: created.length, errors });
+  } catch (err) { next(err); }
+});
+
+// ─────────── LTI Platform registration ───────────
+adminRouter.get('/lti-platforms', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const platforms = await prisma.ltiPlatform.findMany({
+      where: { institutionId: req.auth!.institutionId },
+      select: {
+        id: true, issuer: true, clientId: true, authEndpoint: true,
+        tokenEndpoint: true, jwksEndpoint: true, deploymentIds: true,
+        toolKid: true, toolPublicKey: true, createdAt: true,
+      },
+    });
+    res.json({ platforms });
+  } catch (err) { next(err); }
+});
+
+const registerPlatformSchema = z.object({
+  issuer: z.string().url(),
+  clientId: z.string(),
+  authEndpoint: z.string().url(),
+  tokenEndpoint: z.string().url(),
+  jwksEndpoint: z.string().url(),
+  deploymentIds: z.array(z.string()).min(1),
+});
+
+adminRouter.post('/lti-platforms', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const body = registerPlatformSchema.parse(req.body);
+    // SSRF protection: our server later fetches authEndpoint / tokenEndpoint /
+    // jwksEndpoint outbound during LTI launch, so a malicious admin could
+    // register URLs pointing at 127.0.0.1 or cloud metadata (169.254.169.254).
+    // Resolve and block private ranges before persisting.
+    try {
+      await Promise.all([
+        assertSafeOutboundUrl(body.authEndpoint),
+        assertSafeOutboundUrl(body.tokenEndpoint),
+        assertSafeOutboundUrl(body.jwksEndpoint),
+      ]);
+    } catch (urlErr) {
+      if (urlErr instanceof UrlSafetyError) {
+        throw new HttpError(400, `LTI endpoint not allowed: ${urlErr.message}`, urlErr.reason);
+      }
+      throw urlErr;
+    }
+    // Generate an RSA keypair for this tool ↔ platform integration
+    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    });
+    const toolKid = randomUUID();
+    const platform = await prisma.ltiPlatform.create({
+      data: {
+        institution: { connect: { id: req.auth!.institutionId } },
+        issuer: body.issuer,
+        clientId: body.clientId,
+        authEndpoint: body.authEndpoint,
+        tokenEndpoint: body.tokenEndpoint,
+        jwksEndpoint: body.jwksEndpoint,
+        deploymentIds: body.deploymentIds,
+        toolPrivateKey: privateKey,
+        toolPublicKey: publicKey,
+        toolKid,
+      },
+    });
+    await audit(req, 'admin.lti.register', { type: 'platform', id: platform.id });
+    res.status(201).json({
+      platform: {
+        id: platform.id,
+        issuer: platform.issuer,
+        clientId: platform.clientId,
+        toolKid: platform.toolKid,
+        toolPublicKey: platform.toolPublicKey,
+      },
+      // Helpful URLs the admin must register in their LMS:
+      toolConfig: {
+        loginUrl: `${env.TOOL_BASE_URL}/lti/login`,
+        launchUrl: `${env.TOOL_BASE_URL}/lti/launch`,
+        jwksUrl: `${env.TOOL_BASE_URL}/lti/jwks`,
+        initiateLoginUrl: `${env.TOOL_BASE_URL}/lti/login`,
+        redirectUris: [`${env.TOOL_BASE_URL}/lti/launch`],
+      },
+    });
+  } catch (err) { next(err); }
+});
+
+adminRouter.delete('/lti-platforms/:id', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const p = await prisma.ltiPlatform.findFirst({
+      where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
+    });
+    if (!p) throw new HttpError(404);
+    await prisma.ltiPlatform.delete({ where: { id: p.id } });
+    await audit(req, 'admin.lti.delete', { type: 'platform', id: p.id });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// ─────────── Audit log query ───────────
+function csvCell(value: unknown): string {
+  const s = value == null ? '' : String(value);
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
+adminRouter.get('/audit', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const { actor, action, since, until, targetType, targetId, format } = req.query as Record<string, string>;
+    const limit = z.coerce.number().int().min(1).max(1000).catch(100).parse(req.query.limit);
+    const sinceDate = parseOptionalDate(since, 'since');
+    const untilDate = parseOptionalDate(until, 'until');
+    const where: any = { institutionId: req.auth!.institutionId };
+    if (actor) where.actorId = actor;
+    if (action) where.action = { startsWith: action };
+    if (targetType) where.targetType = targetType;
+    if (targetId) where.targetId = targetId;
+    if (sinceDate || untilDate) {
+      where.createdAt = {};
+      if (sinceDate) where.createdAt.gte = sinceDate;
+      if (untilDate) where.createdAt.lte = untilDate;
+    }
+    const logs = await prisma.auditLog.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+      include: { actor: { select: { id: true, displayName: true, email: true, role: true } } },
+    });
+
+    if (format === 'csv') {
+      await audit(req, 'admin.audit.export', {
+        type: 'audit_log',
+        metadata: { count: logs.length, filters: { actor, action, since, until, targetType, targetId, limit } },
+      });
+      const header = ['createdAt', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'metadataJson'];
+      const rows = logs.map((l) => [
+        l.createdAt.toISOString(),
+        l.actorId || '',
+        l.actor?.displayName || '',
+        l.actor?.email || '',
+        l.actor?.role || '',
+        l.action,
+        l.targetType || '',
+        l.targetId || '',
+        JSON.stringify(l.metadata || {}),
+      ]);
+      const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n') + '\n';
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="clincomm-audit-${new Date().toISOString().slice(0, 10)}.csv"`);
+      res.send(csv);
+      return;
+    }
+
+    res.json({ logs, filters: { actor, action, since, until, targetType, targetId, limit } });
+  } catch (err) { next(err); }
+});
+
+// ─────────── Privacy / retention controls ───────────
+// These endpoints help school pilots answer basic data-governance questions
+// without adding a separate admin UI yet. Purge is dry-run by default and
+// requires an explicit confirmation string before destructive execution.
+adminRouter.get('/privacy/retention', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const sessionRetentionDays = env.SESSION_RETENTION_DAYS;
+    const exportRetentionDays = env.EXPORT_RETENTION_DAYS;
+    const cutoff = new Date(Date.now() - sessionRetentionDays * 24 * 60 * 60 * 1000);
+    const eligibleSessionCount = await prisma.session.count({
+      where: {
+        user: { institutionId: req.auth!.institutionId },
+        completedAt: { lt: cutoff },
+      },
+    });
+    res.json({
+      policy: {
+        sessionRetentionDays,
+        exportRetentionDays,
+        purgeDryRunDefault: env.RETENTION_PURGE_DRY_RUN_DEFAULT,
+        cutoff: cutoff.toISOString(),
+        notes: [
+          'Exports are streamed responses and are not persisted by the backend in this build.',
+          'Session purge deletes transcript, scores, feedback, and dependent educator reviews for sessions older than the cutoff.',
+        ],
+      },
+      eligibleSessionCount,
+    });
+  } catch (err) { next(err); }
+});
+
+adminRouter.post('/privacy/purge-old-sessions', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const body = z.object({
+      dryRun: z.boolean().optional(),
+      confirm: z.string().optional(),
+    }).parse(req.body || {});
+    const dryRun = body.dryRun ?? env.RETENTION_PURGE_DRY_RUN_DEFAULT;
+    if (!dryRun && body.confirm !== 'PURGE_OLD_SESSIONS') {
+      throw new HttpError(400, 'Set confirm to PURGE_OLD_SESSIONS to run a destructive purge', 'confirmation_required');
+    }
+
+    const cutoff = new Date(Date.now() - env.SESSION_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+    const where = {
+      user: { institutionId: req.auth!.institutionId },
+      completedAt: { lt: cutoff },
+    } as const;
+
+    const eligibleSessionCount = await prisma.session.count({ where });
+    if (!dryRun && eligibleSessionCount > 0) {
+      await prisma.session.deleteMany({ where });
+    }
+
+    await audit(req, dryRun ? 'privacy.retention.dryRun' : 'privacy.retention.purge', {
+      type: 'institution',
+      id: req.auth!.institutionId,
+      metadata: { cutoff: cutoff.toISOString(), eligibleSessionCount, dryRun },
+    });
+
+    res.json({
+      dryRun,
+      cutoff: cutoff.toISOString(),
+      eligibleSessionCount,
+      deletedSessionCount: dryRun ? 0 : eligibleSessionCount,
+    });
+  } catch (err) { next(err); }
+});
+
+// ─────────── LLM configuration (per-institution API key) ───────────
+
+/**
+ * GET /api/admin/llm-config
+ * Returns current provider, masked key preview, default model, budget, usage.
+ * NEVER returns the plaintext key.
+ */
+adminRouter.get('/llm-config', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const inst = await prisma.institution.findUnique({ where: { id: req.auth!.institutionId } });
+    if (!inst) throw new HttpError(404);
+
+    let keyMasked: string | null = null;
+    if (inst.llmApiKeyCipher) {
+      try {
+        const plain = decryptField(inst.llmApiKeyCipher);
+        keyMasked = maskKey(plain);
+      } catch {
+        keyMasked = '(unable to decrypt — key rotation needed)';
+      }
+    }
+
+    res.json({
+      provider: inst.llmProvider,
+      keyConfigured: !!inst.llmApiKeyCipher,
+      keyMasked,
+      defaultModel: inst.llmDefaultModel,
+      monthlyBudgetUsd: inst.llmMonthlyBudgetUsd,
+      monthlyUsageUsd: inst.llmMonthlyUsageUsd,
+      usagePercent: inst.llmMonthlyBudgetUsd
+        ? Math.round((inst.llmMonthlyUsageUsd / inst.llmMonthlyBudgetUsd) * 100)
+        : null,
+      lastUsageReset: inst.llmLastUsageReset,
+    });
+  } catch (err) { next(err); }
+});
+
+/**
+ * PATCH /api/admin/llm-config
+ * Admin can update any of: provider, key, default model, budget.
+ * When setting a new key, we do a cheap "test call" to validate it before persisting.
+ */
+const llmConfigSchema = z.object({
+  provider: z.enum(['anthropic', 'openai', 'google']).optional(),
+  apiKey: z.string().min(10).optional(),                // plaintext, only in this request
+  defaultModel: z.string().nullable().optional(),
+  monthlyBudgetUsd: z.number().min(0).nullable().optional(),
+  clearKey: z.boolean().optional(),                     // set to true to remove current key
+});
+
+adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const body = llmConfigSchema.parse(req.body);
+    const inst = await prisma.institution.findUnique({ where: { id: req.auth!.institutionId } });
+    if (!inst) throw new HttpError(404);
+
+    const data: Record<string, any> = {};
+    if (body.provider !== undefined) data.llmProvider = body.provider;
+    const providerForConfig = (body.provider || inst.llmProvider) as Provider | null;
+    if (body.defaultModel !== undefined) {
+      const model = body.defaultModel?.trim() || null;
+      const impliedProvider = model ? providerForModel(model) : null;
+      if (impliedProvider && providerForConfig && impliedProvider !== providerForConfig) {
+        throw new HttpError(
+          400,
+          `Default model "${model}" belongs to ${impliedProvider}, but selected provider is ${providerForConfig}.`,
+          'llm_model_provider_mismatch',
+        );
+      }
+      data.llmDefaultModel = model;
+    }
+    if (body.monthlyBudgetUsd !== undefined) data.llmMonthlyBudgetUsd = body.monthlyBudgetUsd;
+
+    if (body.clearKey) {
+      data.llmApiKeyCipher = null;
+    }
+
+    if (body.apiKey) {
+      const providerToTest = providerForConfig;
+      if (!providerToTest) {
+        throw new HttpError(400, 'Set provider first (or in the same request) before supplying a key');
+      }
+      // Validate the key with a tiny upstream call
+      try {
+        await callLLM(
+          { messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 },
+          { provider: providerToTest, apiKey: body.apiKey }
+        );
+      } catch (err) {
+        const msg = err instanceof LLMError ? err.message : String(err);
+        throw new HttpError(400, `API key validation failed: ${msg.slice(0, 200)}`);
+      }
+      data.llmApiKeyCipher = encryptField(body.apiKey);
+    }
+
+    const updated = await prisma.institution.update({
+      where: { id: inst.id },
+      data,
+    });
+
+    await audit(req, 'admin.llm.configure', {
+      type: 'institution', id: inst.id,
+      metadata: {
+        fields: Object.keys(body).filter(k => k !== 'apiKey'), // don't log the key itself
+        keyChanged: !!body.apiKey,
+        keyCleared: !!body.clearKey,
+      },
+    });
+
+    res.json({
+      provider: updated.llmProvider,
+      keyConfigured: !!updated.llmApiKeyCipher,
+      defaultModel: updated.llmDefaultModel,
+      monthlyBudgetUsd: updated.llmMonthlyBudgetUsd,
+      monthlyUsageUsd: updated.llmMonthlyUsageUsd,
+    });
+  } catch (err) { next(err); }
+});
+
+/**
+ * POST /api/admin/llm-config/reset-usage
+ * Manually reset monthly usage counter (for testing or after billing cycle correction).
+ */
+adminRouter.post('/llm-config/reset-usage', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    await prisma.institution.update({
+      where: { id: req.auth!.institutionId },
+      data: { llmMonthlyUsageUsd: 0, llmLastUsageReset: new Date() },
+    });
+    await audit(req, 'admin.llm.resetUsage', { type: 'institution', id: req.auth!.institutionId });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});

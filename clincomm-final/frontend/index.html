@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="ClinComm — Evidence-based simulated patient training for clinical communication across specialties" />
+    <title>ClinComm</title>
+    <style>
+      html, body, #root { height: 100%; margin: 0; }
+      body {
+        background: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+                     "Helvetica Neue", Helvetica, Arial, "PingFang TC", "Microsoft JhengHei",
+                     sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      /* Loading splash — shown until React boots */
+      #splash {
+        position: fixed; inset: 0;
+        display: flex; align-items: center; justify-content: center;
+        background: #ffffff;
+        transition: opacity 200ms;
+      }
+      #splash.gone { opacity: 0; pointer-events: none; }
+      #splash .dot {
+        width: 12px; height: 12px; border-radius: 50%;
+        background: #0071e3;
+        animation: pulse 1.2s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 0.3; transform: scale(1); }
+        50%      { opacity: 1;   transform: scale(1.2); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="splash"><div class="dot"></div></div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+    <script>
+      // Hide splash once React mounts
+      const splash = document.getElementById('splash');
+      const root = document.getElementById('root');
+      const obs = new MutationObserver(() => {
+        if (root.childNodes.length > 0) {
+          splash.classList.add('gone');
+          setTimeout(() => splash.remove(), 300);
+          obs.disconnect();
+        }
+      });
+      obs.observe(root, { childList: true });
+      setTimeout(() => splash.classList.add('gone'), 4000); // failsafe
+    </script>
+  </body>
+</html>

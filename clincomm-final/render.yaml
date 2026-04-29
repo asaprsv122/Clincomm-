@@ -1,0 +1,69 @@
+services:
+  - type: web
+    name: clincomm-expo-api
+    runtime: docker
+    plan: starter
+    region: singapore
+    dockerfilePath: ./backend/docker/Dockerfile
+    dockerContext: ./backend
+    preDeployCommand: npm run db:migrate:deploy
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        fromDatabase:
+          name: clincomm-expo-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_ISSUER
+        value: clincomm
+      - key: JWT_ACCESS_TTL
+        value: 15m
+      - key: JWT_REFRESH_TTL
+        value: 30d
+      - key: FIELD_ENCRYPTION_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://clincomm-demo.com
+      - key: TOOL_BASE_URL
+        value: https://api.clincomm-demo.com
+      - key: TOOL_NAME
+        value: ClinComm
+      - key: TOOL_DESCRIPTION
+        value: Evidence-based simulated patient training
+      - key: FRONTEND_BASE_URL
+        value: https://clincomm-demo.com
+      - key: EVALUATION_REQUIRE_SIGNED
+        value: "true"
+      - key: EVALUATION_TOKEN_TTL
+        value: 24h
+      - key: LLM_RATE_LIMIT_PER_MIN
+        value: "20"
+      - key: LLM_MAX_CONCURRENT
+        value: "10"
+      - key: LLM_MAX_TOKENS
+        value: "2000"
+      - key: LLM_ALLOW_CLIENT_MODEL_OVERRIDE
+        value: "false"
+      - key: LLM_ALLOW_RAG_OPTOUT
+        value: "false"
+      - key: SESSION_RETENTION_DAYS
+        value: "365"
+      - key: EXPORT_RETENTION_DAYS
+        value: "30"
+      - key: RETENTION_PURGE_DRY_RUN_DEFAULT
+        value: "true"
+
+databases:
+  - name: clincomm-expo-db
+    databaseName: clincomm
+    user: clincomm
+    region: singapore
+    plan: basic-256mb

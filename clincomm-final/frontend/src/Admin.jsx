@@ -1,0 +1,1679 @@
+// ─────────────────────────────────────────────────────────────
+// ClinComm — Admin Console
+// ─────────────────────────────────────────────────────────────
+// Audience: institution admin (e.g. medical school IT / program coordinator)
+// Features: user management (bulk CSV import), LTI platform registration, audit log
+// ─────────────────────────────────────────────────────────────
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import {
+  Home, Users, Link2, Shield, Menu, X as XIcon, Search, Plus, Upload,
+  Download, Trash2, Copy, CheckCircle2, AlertTriangle, ArrowLeft,
+  User as UserIcon, LogOut, Key, Server, Calendar, Brain, DollarSign, RefreshCw,
+  Languages, Activity,
+} from 'lucide-react';
+import { api, tokens } from './lib/apiClient.js';
+import { useAuth } from './lib/AuthContext.jsx';
+
+// ─────────── Tokens ───────────
+const T = {
+  white: '#fff', ink: '#1d1d1f', inkSoft: 'rgba(0,0,0,0.72)',
+  inkMuted: 'rgba(0,0,0,0.56)', inkFaint: 'rgba(0,0,0,0.32)',
+  gray: '#f5f5f7', grayDark: '#ededf0',
+  blue: '#0071e3', blueLink: '#0066cc', blueTint: 'rgba(0,113,227,0.08)',
+  green: '#2f7a3d', greenTint: 'rgba(47,122,61,0.10)',
+  amber: '#b8730e', amberTint: 'rgba(184,115,14,0.10)',
+  red: '#c62828', redTint: 'rgba(198,40,40,0.10)',
+  cardShadow: '0 1px 2px rgba(0,0,0,0.04), 0 0 0 1px rgba(0,0,0,0.04)',
+};
+const FONT_STACK = `-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", Arial, sans-serif`;
+
+// ─────────── i18n ───────────
+const STRINGS = {
+  // Sidebar
+  admin_console: { en: 'Admin Console', zh: '管理主控台' },
+  nav_overview: { en: 'Overview', zh: '總覽' },
+  nav_users: { en: 'Users', zh: '使用者' },
+  nav_lti: { en: 'LTI Platforms', zh: 'LTI 平台' },
+  nav_llm: { en: 'AI Provider', zh: 'AI 供應商' },
+  nav_audit: { en: 'Audit Log', zh: '稽核日誌' },
+  nav_privacy: { en: 'Data Requests', zh: '資料請求' },
+  sign_out: { en: 'Sign out', zh: '登出' },
+  open_menu: { en: 'Open menu', zh: '開啟選單' },
+
+  // Overview
+  admin_overview_kicker: { en: 'ADMINISTRATIVE OVERVIEW', zh: '管理總覽' },
+  kpi_users: { en: 'Users', zh: '使用者' },
+  kpi_cohorts: { en: 'Cohorts', zh: '班群' },
+  kpi_lti_platforms: { en: 'LTI platforms', zh: 'LTI 平台' },
+  quick_actions: { en: 'Quick actions', zh: '快捷操作' },
+  qa_enroll: { en: 'To enroll a new class', zh: '建立新班級' },
+  qa_enroll_nav: { en: 'Users', zh: '使用者' },
+  qa_enroll_action: { en: 'Import CSV', zh: '匯入 CSV' },
+  qa_integrate: { en: 'To integrate with Canvas / Moodle', zh: '整合 Canvas / Moodle' },
+  qa_integrate_nav: { en: 'LTI Platforms', zh: 'LTI 平台' },
+  qa_integrate_action: { en: 'Register', zh: '註冊' },
+  qa_review: { en: 'To review who accessed what', zh: '查閱存取記錄' },
+  qa_review_nav: { en: 'Audit Log', zh: '稽核日誌' },
+  loading: { en: 'Loading…', zh: '載入中…' },
+
+  // Users view
+  users_title: { en: 'Users.', zh: '使用者。' },
+  import_csv: { en: 'Import CSV', zh: '匯入 CSV' },
+  new_user: { en: 'New user', zh: '新增使用者' },
+  search_users: { en: 'Search by name, email, student #…', zh: '依姓名、電子郵件、學號搜尋…' },
+  all_roles: { en: 'All roles', zh: '所有角色' },
+  role_student: { en: 'Student', zh: '學生' },
+  role_educator: { en: 'Educator', zh: '教師' },
+  role_admin: { en: 'Admin', zh: '管理員' },
+  th_name: { en: 'Name', zh: '姓名' },
+  th_email: { en: 'Email', zh: '電子郵件' },
+  th_role: { en: 'Role', zh: '角色' },
+  th_student_num: { en: 'Student #', zh: '學號' },
+  th_sessions: { en: 'Sessions', zh: '練習次數' },
+  th_lti: { en: 'LTI', zh: 'LTI' },
+  no_users_match: { en: 'No users match.', zh: '沒有符合條件的使用者。' },
+
+  // New user modal
+  new_user_title: { en: 'New user', zh: '新增使用者' },
+  full_name: { en: 'Full name', zh: '姓名' },
+  email: { en: 'Email', zh: '電子郵件' },
+  student_number_opt: { en: 'Student number (optional)', zh: '學號（選填）' },
+  role: { en: 'Role', zh: '角色' },
+  initial_password: { en: 'Initial password (optional; SSO-only if blank)', zh: '初始密碼（選填；留空則僅限 SSO 登入）' },
+  create_user: { en: 'Create user', zh: '建立使用者' },
+
+  // Import CSV modal
+  bulk_import_title: { en: 'Bulk user import (CSV)', zh: '批量匯入使用者（CSV）' },
+  csv_header_hint: { en: 'Header row:', zh: '標題列：' },
+  default_password_label: { en: 'Default password (applied when password column is empty)', zh: '預設密碼（密碼欄為空時套用）' },
+  import_attempted: { en: (a, c, e) => `Attempted ${a}, created ${c}, errors ${e}`, zh: (a, c, e) => `嘗試 ${a} 筆，成功 ${c} 筆，錯誤 ${e} 筆` },
+  error_details: { en: 'Error details', zh: '錯誤詳情' },
+  done: { en: 'Done', zh: '完成' },
+  import_btn: { en: 'Import', zh: '匯入' },
+
+  // LTI view
+  lti_title: { en: 'LTI Platforms.', zh: 'LTI 平台。' },
+  lti_subtitle: { en: 'Register LMS platforms (Canvas, Moodle, Blackboard) to enable SSO + gradebook sync.', zh: '註冊 LMS 平台（Canvas、Moodle、Blackboard）以啟用 SSO 及成績同步。' },
+  register_platform: { en: 'Register platform', zh: '註冊平台' },
+  no_platforms_yet: { en: 'No platforms registered yet', zh: '尚未註冊任何平台' },
+  no_platforms_hint: { en: 'Register a Canvas / Moodle / Blackboard platform to enable single-sign-on.', zh: '註冊 Canvas / Moodle / Blackboard 平台以啟用單一登入。' },
+  deployment_count: { en: (n) => `${n} deployment(s)`, zh: (n) => `${n} 個部署` },
+  view_config: { en: 'View config', zh: '檢視設定' },
+  remove_lti_confirm: { en: 'Remove this LTI platform? Users linked via it will lose SSO access.', zh: '確定移除此 LTI 平台？透過此平台連結的使用者將失去 SSO 存取權限。' },
+
+  // Register platform modal
+  register_lti_title: { en: 'Register LTI platform', zh: '註冊 LTI 平台' },
+  register_lti_hint: { en: 'Your LMS admin registers ClinComm as an external LTI 1.3 tool and sends you these values. See the integration manual for step-by-step Canvas / Moodle / Blackboard instructions.', zh: '請 LMS 管理員把 ClinComm 註冊為外部 LTI 1.3 工具，會得到以下資訊。Canvas / Moodle / Blackboard 逐步流程請參考整合手冊。' },
+
+  // Section headers for the register form and detail panels
+  lti_section_identity:     { en: 'Platform identity',      zh: '平台身份' },
+  lti_section_identity_sub: { en: 'Which LMS, and which app instance.', zh: '哪一個 LMS、哪一個應用程式實例。' },
+  lti_section_endpoints:    { en: 'OIDC endpoints',         zh: 'OIDC 端點' },
+  lti_section_endpoints_sub:{ en: 'Where ClinComm talks to the LMS for login, tokens, and key verification.', zh: 'ClinComm 向 LMS 取得登入、權杖、金鑰驗證的端點。' },
+  lti_section_deployment:   { en: 'Deployment',             zh: '部署' },
+  lti_section_deployment_sub:{ en: 'Which course or deployment this registration covers.', zh: '這組憑證對應的課程或部署。' },
+  lti_section_tool_kid:     { en: 'Tool key ID',            zh: '工具金鑰 ID' },
+  tool_public_key_hint:     { en: 'Paste this into your LMS if it asks for the tool public key instead of a JWKS URL.', zh: '若 LMS 要求「工具公鑰」而不是 JWKS URL，請把以下內容貼過去。' },
+  lti_issuer: { en: 'Issuer (Platform ID)', zh: '簽發者（平台 ID）' },
+  lti_client_id: { en: 'Client ID', zh: '用戶端 ID' },
+  lti_auth_endpoint: { en: 'Authorization endpoint', zh: '授權端點' },
+  lti_token_endpoint: { en: 'Token endpoint', zh: '權杖端點' },
+  lti_jwks_endpoint: { en: 'JWKS endpoint', zh: 'JWKS 端點' },
+  lti_deployment_ids: { en: 'Deployment IDs (comma-separated)', zh: '部署 ID（以逗號分隔）' },
+  register_generate: { en: 'Register & generate keys', zh: '註冊並產生金鑰' },
+
+  // Platform registered modal
+  platform_registered: { en: 'Platform registered', zh: '平台已註冊' },
+  register_tool_urls: { en: 'Register these tool URLs in your LMS:', zh: '請在您的 LMS 中註冊以下工具 URL：' },
+  tool_public_key: { en: "Tool public key (for LMS that can't fetch JWKS):", zh: '工具公鑰（適用於無法取得 JWKS 的 LMS）：' },
+
+  // Platform detail modal
+  platform_config_title: { en: 'Platform configuration', zh: '平台設定' },
+  lti_issuer_label: { en: 'Issuer', zh: '簽發者' },
+  lti_auth_ep: { en: 'Auth endpoint', zh: '授權端點' },
+  lti_token_ep: { en: 'Token endpoint', zh: '權杖端點' },
+  lti_jwks_ep: { en: 'JWKS endpoint', zh: 'JWKS 端點' },
+  lti_tool_kid: { en: 'Tool KID', zh: '工具 KID' },
+  deployment_ids_label: { en: 'Deployment IDs:', zh: '部署 ID：' },
+  none_parens: { en: '(none)', zh: '（無）' },
+  close: { en: 'Close', zh: '關閉' },
+  copied: { en: 'Copied!', zh: '已複製！' },
+  copy: { en: 'Copy', zh: '複製' },
+
+  // LLM config
+  llm_kicker: { en: 'AI PROVIDER', zh: 'AI 供應商' },
+  llm_title: { en: 'Bring your own key.', zh: '自備金鑰。' },
+  llm_subtitle: { en: "ClinComm uses your institution's AI provider and API key. The key is encrypted at rest (AES-256-GCM) and never leaves this server.", zh: 'ClinComm 使用貴機構的 AI 供應商及 API 金鑰。金鑰以 AES-256-GCM 靜態加密，且不會離開此伺服器。' },
+  this_month_spend: { en: "This month's spend", zh: '本月花費' },
+  no_cap: { en: 'no cap', zh: '無上限' },
+  reset: { en: 'Reset', zh: '重設' },
+  pct_used: { en: (p) => `${p}% used · resets on the 1st of next month`, zh: (p) => `已使用 ${p}% · 每月 1 日重設` },
+  provider_label: { en: 'Provider', zh: '供應商' },
+  api_key_label: { en: 'API key', zh: 'API 金鑰' },
+  clear: { en: 'Clear', zh: '清除' },
+  no_key_warning: { en: "No key configured — students can't use AI features.", zh: '尚未設定金鑰——學生無法使用 AI 功能。' },
+  paste_new_key: { en: (label, hint) => `Paste new ${label} key (${hint})`, zh: (label, hint) => `貼上新的 ${label} 金鑰（${hint}）` },
+  get_key: { en: (label) => `Get a ${label} key →`, zh: (label) => `取得 ${label} 金鑰 →` },
+  dont_have_one: { en: "Don't have one?", zh: '還沒有金鑰？' },
+  budget_model: { en: 'Budget & model', zh: '預算與模型' },
+  monthly_budget: { en: 'Monthly budget (USD)', zh: '每月預算（美元）' },
+  budget_placeholder: { en: 'Leave blank for no cap', zh: '留空表示無上限' },
+  budget_hint: { en: "Students get a 429 error when this month's usage exceeds this.", zh: '當本月用量超過此上限時，學生會收到 429 錯誤。' },
+  default_model: { en: 'Default model (optional)', zh: '預設模型（選填）' },
+  model_blank_hint: { en: 'Blank = provider default.', zh: '留空 = 供應商預設值。' },
+  reload: { en: 'Reload', zh: '重新載入' },
+  save: { en: 'Save', zh: '儲存' },
+  saving: { en: 'Validating & saving…', zh: '驗證並儲存中…' },
+  saved: { en: 'Saved.', zh: '已儲存。' },
+  clear_key_confirm: { en: "Clear the current API key? Students will be unable to use AI features until a new key is set.", zh: '確定清除目前的 API 金鑰？在設定新金鑰之前，學生將無法使用 AI 功能。' },
+  reset_usage_confirm: { en: "Reset this month's usage counter to $0? Use this only to correct billing cycle mismatches.", zh: '將本月用量歸零？僅在修正帳單週期不一致時使用。' },
+
+  // Pilot readiness
+  readiness_title: { en: 'Pilot readiness checklist', zh: '試用準備檢查表' },
+  readiness_subtitle: { en: 'Use this before inviting a school cohort. It checks real tenant setup, not demo data.', zh: '邀請學校班級前使用；檢查真實租戶設定，而非展示資料。' },
+  readiness_ready: { en: 'No blocking issues', zh: '沒有阻擋問題' },
+  readiness_not_ready: { en: 'Blocking setup needed', zh: '仍有必要設定' },
+  readiness_pass: { en: 'Pass', zh: '通過' },
+  readiness_warn: { en: 'Warn', zh: '提醒' },
+  readiness_fail: { en: 'Fail', zh: '需修正' },
+  readiness_counts: { en: 'Pilot counts', zh: '試用統計' },
+  readiness_recent: { en: 'Recent sessions', zh: '近期練習' },
+  readiness_review: { en: 'Review queue', zh: '待審核' },
+  readiness_audit: { en: 'Audit events', zh: '稽核事件' },
+  readiness_scenarios: { en: 'Scenarios', zh: '情境' },
+  readiness_error: { en: 'Could not load readiness checklist.', zh: '無法載入試用準備檢查表。' },
+
+  // Audit view
+  audit_title: { en: 'Audit log.', zh: '稽核日誌。' },
+  audit_subtitle: { en: 'Every sensitive read/write is recorded here, per institution.', zh: '每一筆敏感的讀取/寫入操作都記錄於此，依機構分類。' },
+  all_actions: { en: 'All actions', zh: '所有操作' },
+  th_when: { en: 'When', zh: '時間' },
+  th_actor: { en: 'Actor', zh: '操作者' },
+  th_action: { en: 'Action', zh: '操作' },
+  th_target: { en: 'Target', zh: '目標' },
+  th_ip: { en: 'IP', zh: 'IP' },
+  no_audit_entries: { en: 'No matching audit entries.', zh: '沒有符合條件的稽核記錄。' },
+  audit_actor_id: { en: 'Actor ID', zh: '操作者 ID' },
+  audit_target_type: { en: 'Target type', zh: '目標類型' },
+  audit_target_id: { en: 'Target ID', zh: '目標 ID' },
+  audit_since: { en: 'Since', zh: '起始日期' },
+  audit_until: { en: 'Until', zh: '結束日期' },
+  audit_limit: { en: 'Limit', zh: '筆數上限' },
+  audit_export_csv: { en: 'Export CSV', zh: '匯出 CSV' },
+  audit_clear_filters: { en: 'Clear filters', zh: '清除篩選' },
+  audit_metadata: { en: 'Metadata', zh: '附加資料' },
+  audit_export_note: { en: 'CSV export is recorded in the audit log.', zh: 'CSV 匯出會被寫入稽核日誌。' },
+
+  // LTI platform card
+  client_label: { en: 'Client:', zh: '用戶端：' },
+  remove_tooltip: { en: 'Remove', zh: '移除' },
+
+  // Shared
+  cancel: { en: 'Cancel', zh: '取消' },
+  working: { en: 'Working…', zh: '處理中…' },
+};
+function makeT(locale) { return (key, ...args) => { const entry = STRINGS[key]; if (!entry) return key; const val = entry[locale] ?? entry.en; return typeof val === 'function' ? val(...args) : val; }; }
+
+// ─────────── Responsive hook ───────────
+function useBreakpoint() {
+  const get = () => {
+    if (typeof window === 'undefined') return { isDesktop: true };
+    const w = window.innerWidth;
+    return { isMobile: w < 768, isTablet: w >= 768 && w < 1024, isDesktop: w >= 1024, w };
+  };
+  const [bp, setBp] = useState(get);
+  useEffect(() => {
+    const onResize = () => setBp(get());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return bp;
+}
+
+// ─────────────────────────────────────────────────────────────
+// App shell
+// ─────────────────────────────────────────────────────────────
+export default function Admin() {
+  const { user, logout } = useAuth();
+  const [view, setView] = useState('overview');
+  const [institution, setInstitution] = useState(null);
+  const [locale, setLocale] = useState('zh');
+  const t = useMemo(() => makeT(locale), [locale]);
+  const bp = useBreakpoint();
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  useEffect(() => { setSidebarOpen(bp.isDesktop); }, [bp.isDesktop]);
+
+  useEffect(() => {
+    api.get('/api/admin/institution').then((d) => setInstitution(d.institution)).catch(() => {});
+  }, []);
+
+  return (
+    <div style={{ background: T.white, color: T.ink, minHeight: '100vh', fontFamily: FONT_STACK, WebkitFontSmoothing: 'antialiased' }}>
+      <style>{`
+        * { box-sizing: border-box; }
+        button, input, textarea, select { font-family: inherit; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 4px; }
+        .display { letter-spacing: -0.022em; font-weight: 600; line-height: 1.07; }
+        .title { letter-spacing: -0.018em; font-weight: 600; }
+        .subhead { letter-spacing: -0.015em; font-weight: 500; }
+        .body { letter-spacing: -0.011em; font-weight: 400; }
+        .caption { letter-spacing: -0.008em; }
+        .num { font-feature-settings: "tnum"; letter-spacing: -0.022em; font-weight: 600; }
+        .kicker { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: ${T.blue}; }
+        @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes slideInLeft { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+        .fade-up { animation: fadeUp 0.35s cubic-bezier(0.16,1,0.3,1) both; }
+        .card { background: ${T.white}; border-radius: 12px; box-shadow: ${T.cardShadow}; }
+        .card-soft { background: ${T.gray}; border-radius: 12px; }
+        .pill { border-radius: 980px; transition: all 150ms; cursor: pointer; }
+        .pill-primary { background: ${T.blue}; color: #fff; border: none; }
+        .pill-primary:hover { background: #0077ed; }
+        .pill-outline { background: transparent; color: ${T.blueLink}; border: 1px solid ${T.blueLink}; }
+        .pill-outline:hover { background: rgba(0,102,204,0.04); }
+        .row-hover:hover { background: rgba(0,0,0,0.02); }
+        .focus-ring:focus-visible { outline: 2px solid ${T.blue}; outline-offset: 2px; }
+        .sidebar-hamburger { display: inline-flex; }
+      `}</style>
+
+      <div style={{ display: 'flex', minHeight: '100vh', position: 'relative' }}>
+        {!sidebarOpen && (
+          <button onClick={() => setSidebarOpen(true)} className="sidebar-hamburger focus-ring"
+            aria-label={t('open_menu')}
+            style={{ position: 'fixed', top: 12, left: 12, zIndex: 90,
+                     width: 40, height: 40, borderRadius: 10,
+                     background: T.white, border: 'none',
+                     boxShadow: T.cardShadow, cursor: 'pointer',
+                     display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Menu size={18} color={T.ink} />
+          </button>
+        )}
+        {sidebarOpen && !bp.isDesktop && (
+          <div onClick={() => setSidebarOpen(false)}
+            style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
+                     zIndex: 80, animation: 'fadeIn 200ms ease-out' }} />
+        )}
+        {sidebarOpen && (
+          <Sidebar view={view} setView={(v) => { setView(v); if (!bp.isDesktop) setSidebarOpen(false); }}
+                   user={user} institution={institution} onClose={() => setSidebarOpen(false)}
+                   isDesktop={bp.isDesktop} onLogout={logout} t={t} locale={locale} setLocale={setLocale} />
+        )}
+        <main style={{ flex: 1, minWidth: 0, height: '100vh', overflowY: 'auto' }}>
+          {view === 'overview' ? <Overview institution={institution} t={t} />
+            : view === 'users' ? <UsersView t={t} />
+            : view === 'lti' ? <LtiView t={t} />
+            : view === 'llm' ? <LlmConfigView t={t} />
+            : view === 'privacy' ? <PrivacyRequestsView t={t} />
+            : view === 'audit' ? <AuditView t={t} />
+            : null}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Sidebar
+// ─────────────────────────────────────────────────────────────
+function Sidebar({ view, setView, user, institution, onClose, isDesktop, onLogout, t, locale, setLocale }) {
+  const items = [
+    { id: 'overview', icon: Home, label: t('nav_overview') },
+    { id: 'users', icon: Users, label: t('nav_users') },
+    { id: 'lti', icon: Link2, label: t('nav_lti') },
+    { id: 'llm', icon: Brain, label: t('nav_llm') },
+    { id: 'privacy', icon: Shield, label: t('nav_privacy') },
+    { id: 'audit', icon: Activity, label: t('nav_audit') },
+  ];
+  const asDrawer = !isDesktop;
+  const style = asDrawer
+    ? { position: 'fixed', top: 0, left: 0, bottom: 0, width: 280, zIndex: 85,
+        background: T.gray, display: 'flex', flexDirection: 'column',
+        boxShadow: '0 8px 32px rgba(0,0,0,0.18)',
+        animation: 'slideInLeft 220ms cubic-bezier(0.16,1,0.3,1) both' }
+    : { width: 248, background: T.gray, borderRight: '1px solid rgba(0,0,0,0.06)',
+        display: 'flex', flexDirection: 'column', flexShrink: 0 };
+
+  return (
+    <aside style={style}>
+      <div style={{ padding: '18px 20px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ width: 30, height: 30, borderRadius: 8, background: T.ink,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          <div style={{ width: 14, height: 14, borderRadius: '50%', background: T.blue }} />
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="subhead" style={{ fontSize: 15, color: T.ink }}>ClinComm</div>
+          <div className="caption" style={{ fontSize: 10, color: T.inkMuted, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+            {t('admin_console')}
+          </div>
+        </div>
+        {onClose && (
+          <button onClick={onClose} className="focus-ring"
+            aria-label="Collapse menu"
+            style={{ width: 30, height: 30, borderRadius: 8, border: 'none',
+                     background: 'transparent', cursor: 'pointer',
+                     display: 'flex', alignItems: 'center', justifyContent: 'center',
+                     color: T.inkMuted }}>
+            <XIcon size={16} />
+          </button>
+        )}
+      </div>
+
+      {institution && (
+        <div style={{ padding: '0 20px 14px' }}>
+          <div className="caption" style={{ fontSize: 11, fontWeight: 600, color: T.ink }}>{institution.name}</div>
+          <div className="caption" style={{ fontSize: 11, color: T.inkMuted }}>{institution.department || institution.shortCode}</div>
+        </div>
+      )}
+
+      <nav style={{ padding: '4px 12px', flex: 1 }}>
+        {items.map((item) => {
+          const Icon = item.icon; const active = view === item.id;
+          return (
+            <button key={item.id} onClick={() => setView(item.id)} className="focus-ring"
+              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10,
+                       padding: '10px 12px', borderRadius: 8, border: 'none',
+                       background: active ? T.blue : 'transparent', color: active ? T.white : T.inkSoft,
+                       cursor: 'pointer', textAlign: 'left', fontSize: 14,
+                       fontWeight: active ? 500 : 400, marginBottom: 2 }}>
+              <Icon size={16} strokeWidth={active ? 2.25 : 2} />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div style={{ padding: 16, borderTop: '1px solid rgba(0,0,0,0.06)' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+          <div style={{ width: 32, height: 32, borderRadius: '50%', background: T.blue,
+                        color: T.white, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontSize: 12, fontWeight: 500 }}>
+            {user?.displayName?.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase() || '?'}
+          </div>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="caption" style={{ fontSize: 12, fontWeight: 500, color: T.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user?.displayName}
+            </div>
+            <div className="caption" style={{ fontSize: 10, color: T.inkMuted }}>{user?.role}</div>
+          </div>
+        </div>
+        <button onClick={() => setLocale(locale === 'en' ? 'zh' : 'en')} className="focus-ring"
+          style={{ width: '100%', padding: '6px 10px', borderRadius: 8, border: 'none',
+                   background: T.white, color: T.inkSoft, cursor: 'pointer', fontSize: 12,
+                   display: 'inline-flex', alignItems: 'center', gap: 6, justifyContent: 'center',
+                   boxShadow: T.cardShadow, marginBottom: 8 }}>
+          <Languages size={12} />
+          <span><strong style={{ color: T.ink }}>{locale === 'en' ? 'EN' : '中'}</strong>  ·  {locale === 'en' ? '中' : 'EN'}</span>
+        </button>
+
+        <button onClick={onLogout}
+          style={{ width: '100%', padding: '8px 12px', borderRadius: 8, border: 'none',
+                   background: T.white, color: T.inkSoft, cursor: 'pointer',
+                   display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center',
+                   fontSize: 12, boxShadow: T.cardShadow }}>
+          <LogOut size={12} /> {t('sign_out')}
+        </button>
+      </div>
+    </aside>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Overview page
+// ─────────────────────────────────────────────────────────────
+function Overview({ institution, t }) {
+  const [readiness, setReadiness] = useState(null);
+  const [readinessError, setReadinessError] = useState(null);
+  const [readinessLoading, setReadinessLoading] = useState(true);
+
+  const loadReadiness = useCallback(async () => {
+    setReadinessLoading(true);
+    setReadinessError(null);
+    try {
+      const data = await api.get('/api/admin/readiness');
+      setReadiness(data);
+    } catch (e) {
+      setReadinessError(e.message || t('readiness_error'));
+    } finally {
+      setReadinessLoading(false);
+    }
+  }, [t]);
+
+  useEffect(() => { loadReadiness(); }, [loadReadiness]);
+
+  if (!institution) return <LoadingState t={t} />;
+  return (
+    <div className="fade-up" style={{ padding: '40px 32px' }}>
+      <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+        <div className="kicker" style={{ marginBottom: 8 }}>{t('admin_overview_kicker')}</div>
+        <h1 className="display" style={{ fontSize: 36, margin: 0, color: T.ink }}>{institution.name}.</h1>
+        <p className="body" style={{ fontSize: 15, color: T.inkMuted, marginTop: 6 }}>
+          {institution.department} · {institution.country || '—'}
+        </p>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginTop: 28 }}>
+          <Kpi label={t('kpi_users')} value={institution._count?.users ?? '—'} />
+          <Kpi label={t('kpi_cohorts')} value={institution._count?.cohorts ?? '—'} />
+          <Kpi label={t('kpi_lti_platforms')} value={institution._count?.ltiPlatforms ?? '—'} />
+        </div>
+
+        <ReadinessCard readiness={readiness} loading={readinessLoading} error={readinessError}
+          onReload={loadReadiness} t={t} />
+
+        <div style={{ marginTop: 32, padding: 24, background: T.gray, borderRadius: 12 }}>
+          <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 10 }}>{t('quick_actions')}</div>
+          <ul style={{ margin: 0, paddingLeft: 20, color: T.inkSoft, fontSize: 14, lineHeight: 1.8 }}>
+            <li>{t('qa_enroll')} → <strong>{t('qa_enroll_nav')}</strong> → {t('qa_enroll_action')}</li>
+            <li>{t('qa_integrate')} → <strong>{t('qa_integrate_nav')}</strong> → {t('qa_integrate_action')}</li>
+            <li>{t('qa_review')} → <strong>{t('qa_review_nav')}</strong></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
+function ReadinessCard({ readiness, loading, error, onReload, t }) {
+  const summary = readiness?.summary;
+  const counts = readiness?.counts || {};
+  const blocking = summary?.fail > 0;
+  const checks = readiness?.checks || [];
+  const topIssues = checks.filter(c => c.status === 'fail' || c.status === 'warn').slice(0, 4);
+
+  return (
+    <div className="card" style={{ marginTop: 28, padding: 24 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 18 }}>
+        <div>
+          <div className="subhead" style={{ fontSize: 16, color: T.ink, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Activity size={16} color={blocking ? T.red : T.green} />
+            {t('readiness_title')}
+          </div>
+          <div className="body" style={{ fontSize: 13, color: T.inkMuted, lineHeight: 1.45 }}>
+            {t('readiness_subtitle')}
+          </div>
+        </div>
+        <button onClick={onReload} disabled={loading}
+          style={{ padding: '7px 12px', borderRadius: 980, border: 'none', background: T.gray,
+                   color: T.inkSoft, fontSize: 12, cursor: loading ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <RefreshCw size={12} /> {t('reload')}
+        </button>
+      </div>
+
+      {loading ? (
+        <div style={{ padding: 20, color: T.inkMuted, fontSize: 13 }}>{t('loading')}</div>
+      ) : error ? (
+        <ErrorBar message={error || t('readiness_error')} />
+      ) : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10, marginBottom: 18 }}>
+            <ReadinessStat label={blocking ? t('readiness_not_ready') : t('readiness_ready')} value={`${summary?.pass ?? 0}/${checks.length}`} tone={blocking ? 'fail' : 'pass'} />
+            <ReadinessStat label={t('readiness_warn')} value={summary?.warn ?? 0} tone={(summary?.warn ?? 0) > 0 ? 'warn' : 'pass'} />
+            <ReadinessStat label={t('readiness_recent')} value={counts.recentSessions ?? 0} tone="neutral" />
+            <ReadinessStat label={t('readiness_review')} value={`${counts.flaggedReview ?? 0} / ${counts.pendingReview ?? 0}`} tone={(counts.flaggedReview ?? 0) > 0 ? 'warn' : 'neutral'} />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1fr', gap: 14 }}>
+            <div style={{ background: T.gray, borderRadius: 10, padding: 14 }}>
+              <div className="caption" style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 8 }}>
+                {t('readiness_counts')}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, fontSize: 12, color: T.inkSoft }}>
+                <MiniCount label={t('role_student')} value={counts.students} />
+                <MiniCount label={t('role_educator')} value={counts.educators} />
+                <MiniCount label={t('role_admin')} value={counts.admins} />
+                <MiniCount label={t('kpi_cohorts')} value={counts.cohorts} />
+                <MiniCount label={t('kpi_lti_platforms')} value={counts.ltiPlatforms} />
+                <MiniCount label={t('readiness_audit')} value={counts.recentAudits} />
+                <MiniCount label={t('nav_privacy')} value={counts.openDataRequests} />
+                <MiniCount label={t('readiness_scenarios')} value={counts.scenarios} />
+              </div>
+            </div>
+
+            <div style={{ background: T.gray, borderRadius: 10, padding: 14 }}>
+              <div className="caption" style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 8 }}>
+                {topIssues.length ? t('readiness_warn') : t('readiness_pass')}
+              </div>
+              {topIssues.length === 0 ? (
+                <div style={{ color: T.green, fontSize: 13, lineHeight: 1.5 }}>✓ {t('readiness_ready')}</div>
+              ) : topIssues.map((c) => (
+                <div key={c.id} style={{ marginBottom: 10 }}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 2 }}>
+                    <StatusDot status={c.status} />
+                    <strong style={{ fontSize: 12, color: T.ink }}>{c.label}</strong>
+                  </div>
+                  <div style={{ fontSize: 11.5, color: T.inkMuted, lineHeight: 1.4 }}>{c.action || c.detail}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <details style={{ marginTop: 14 }}>
+            <summary style={{ cursor: 'pointer', color: T.blueLink, fontSize: 12 }}>{t('view_config')}</summary>
+            <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
+              {checks.map((c) => (
+                <div key={c.id} style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: 10,
+                                         padding: 10, background: T.gray, borderRadius: 8 }}>
+                  <div><ReadinessBadge status={c.status} t={t} /></div>
+                  <div>
+                    <div style={{ fontSize: 12, color: T.ink, fontWeight: 600 }}>{c.label}</div>
+                    <div style={{ fontSize: 11.5, color: T.inkMuted, lineHeight: 1.4 }}>{c.detail}</div>
+                    {c.action && <div style={{ fontSize: 11.5, color: c.status === 'fail' ? T.red : T.amber, marginTop: 2 }}>{c.action}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ReadinessStat({ label, value, tone }) {
+  const color = tone === 'fail' ? T.red : tone === 'warn' ? T.amber : tone === 'pass' ? T.green : T.ink;
+  const bg = tone === 'fail' ? T.redTint : tone === 'warn' ? T.amberTint : tone === 'pass' ? T.greenTint : T.gray;
+  return (
+    <div style={{ background: bg, borderRadius: 10, padding: 14 }}>
+      <div className="caption" style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.04em', color: T.inkMuted, marginBottom: 4 }}>{label}</div>
+      <div className="num" style={{ fontSize: 24, color, lineHeight: 1 }}>{value}</div>
+    </div>
+  );
+}
+function MiniCount({ label, value }) {
+  return <div><strong style={{ color: T.ink }}>{value ?? 0}</strong><br /><span style={{ color: T.inkMuted }}>{label}</span></div>;
+}
+function StatusDot({ status }) {
+  const color = status === 'fail' ? T.red : status === 'warn' ? T.amber : T.green;
+  return <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, display: 'inline-block', flexShrink: 0 }} />;
+}
+function ReadinessBadge({ status, t }) {
+  const color = status === 'fail' ? T.red : status === 'warn' ? T.amber : T.green;
+  const bg = status === 'fail' ? T.redTint : status === 'warn' ? T.amberTint : T.greenTint;
+  const label = status === 'fail' ? t('readiness_fail') : status === 'warn' ? t('readiness_warn') : t('readiness_pass');
+  return <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: 999, background: bg, color, fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}><StatusDot status={status} />{label}</span>;
+}
+
+function Kpi({ label, value }) {
+  return (
+    <div className="card-soft" style={{ padding: 20 }}>
+      <div className="caption" style={{ fontSize: 10, textTransform: 'uppercase', letterSpacing: '0.04em', color: T.inkMuted, marginBottom: 6 }}>
+        {label}
+      </div>
+      <div className="num" style={{ fontSize: 30, color: T.ink, lineHeight: 1 }}>{value}</div>
+    </div>
+  );
+}
+
+function LoadingState({ t }) {
+  return (
+    <div style={{ padding: 60, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t ? t('loading') : 'Loading…'}</div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Privacy data requests — export/delete workflow
+// ─────────────────────────────────────────────────────────────
+function PrivacyRequestsView({ t }) {
+  const [requests, setRequests] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter) params.set('status', statusFilter);
+      const data = await api.get(`/api/privacy/requests?${params.toString()}`);
+      setRequests(data.requests || []);
+    } catch (e) {
+      setError(e.message || 'Could not load data requests.');
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const updateStatus = async (id, status) => {
+    setBusyId(id);
+    try {
+      await api.patch(`/api/privacy/requests/${id}/status`, { status });
+      await load();
+    } catch (e) {
+      setError(e.message || 'Could not update request.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const fulfillDelete = async (request) => {
+    const ok = window.confirm(
+      `Delete ClinComm practice records for ${request.targetUser?.displayName || request.targetUser?.email}? This keeps the account and audit logs but removes sessions and assignment completions.`
+    );
+    if (!ok) return;
+    setBusyId(request.id);
+    try {
+      await api.post(`/api/privacy/requests/${request.id}/fulfill-delete`, { confirm: 'DELETE_PRACTICE_DATA' });
+      await load();
+    } catch (e) {
+      setError(e.message || 'Could not fulfill delete request.');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+          <div>
+            <div className="kicker" style={{ marginBottom: 8 }}>{t('nav_privacy')}</div>
+            <h1 className="display" style={{ fontSize: 32, margin: 0 }}>Student data requests.</h1>
+            <p className="body" style={{ fontSize: 14, color: T.inkMuted, marginTop: 8, maxWidth: 680 }}>
+              Track student export/delete requests. Fulfillment is audited and scoped to this institution.
+            </p>
+          </div>
+          <button onClick={load} disabled={loading} className="pill pill-outline" style={{ padding: '8px 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <RefreshCw size={13} /> {t('reload')}
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ padding: '9px 14px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13, color: T.ink }}>
+            <option value="">All statuses</option>
+            <option value="REQUESTED">Requested</option>
+            <option value="IN_REVIEW">In review</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="REJECTED">Rejected</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+          <div style={{ alignSelf: 'center', fontSize: 12, color: T.inkMuted }}>
+            {requests.length} request(s)
+          </div>
+        </div>
+
+        {error && <ErrorBar message={error} />}
+
+        <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: 12 }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}>
+              <thead>
+                <tr style={{ background: T.gray }}>
+                  <Th>Created</Th><Th>Type</Th><Th>Status</Th><Th>Student</Th><Th>Requester</Th><Th>Message</Th><Th>Actions</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
+                ) : requests.length === 0 ? (
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>No data requests.</td></tr>
+                ) : requests.map((r) => (
+                  <tr key={r.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+                    <Td color={T.inkMuted}>{r.createdAt ? new Date(r.createdAt).toLocaleString() : '—'}</Td>
+                    <Td><PrivacyTypeBadge type={r.type} /></Td>
+                    <Td><PrivacyStatusBadge status={r.status} /></Td>
+                    <Td><strong>{r.targetUser?.displayName || '—'}</strong><br /><span style={{ color: T.inkMuted }}>{r.targetUser?.email}</span></Td>
+                    <Td>{r.requester?.displayName || '—'}<br /><span style={{ color: T.inkMuted }}>{r.requester?.role}</span></Td>
+                    <Td color={T.inkMuted}>{r.message || r.adminNote || '—'}</Td>
+                    <Td>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {r.status === 'REQUESTED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'IN_REVIEW')}>Review</MiniAction>}
+                        {r.type === 'EXPORT' && <MiniAction disabled={busyId === r.id} onClick={() => api.download(`/api/privacy/requests/${r.id}/export.json`, `clincomm-data-${r.targetUser?.id || r.id}.json`)}>Download</MiniAction>}
+                        {r.type === 'DELETE' && r.status !== 'COMPLETED' && <MiniAction danger disabled={busyId === r.id} onClick={() => fulfillDelete(r)}>Fulfill delete</MiniAction>}
+                        {r.status !== 'COMPLETED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'REJECTED')}>Reject</MiniAction>}
+                        {r.status !== 'COMPLETED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'CANCELLED')}>Cancel</MiniAction>}
+                      </div>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PrivacyTypeBadge({ type }) {
+  const isDelete = type === 'DELETE';
+  return <span style={{ padding: '3px 8px', borderRadius: 999, background: isDelete ? T.redTint : T.blueTint, color: isDelete ? T.red : T.blue, fontSize: 10, fontWeight: 700 }}>{type}</span>;
+}
+function PrivacyStatusBadge({ status }) {
+  const tone = status === 'COMPLETED' ? 'pass' : status === 'REQUESTED' || status === 'IN_REVIEW' ? 'warn' : 'neutral';
+  const color = tone === 'pass' ? T.green : tone === 'warn' ? T.amber : T.inkMuted;
+  const bg = tone === 'pass' ? T.greenTint : tone === 'warn' ? T.amberTint : T.gray;
+  return <span style={{ padding: '3px 8px', borderRadius: 999, background: bg, color, fontSize: 10, fontWeight: 700 }}>{status}</span>;
+}
+function MiniAction({ children, onClick, disabled, danger }) {
+  return <button onClick={onClick} disabled={disabled} style={{ padding: '5px 9px', borderRadius: 999, border: 'none', background: danger ? T.redTint : T.gray, color: danger ? T.red : T.blueLink, fontSize: 11, fontWeight: 600, cursor: disabled ? 'wait' : 'pointer' }}>{children}</button>;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Users page — list, search, filter, create single, bulk CSV import
+// ─────────────────────────────────────────────────────────────
+function UsersView({ t }) {
+  const [users, setUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [showImport, setShowImport] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (roleFilter) params.set('role', roleFilter);
+      const data = await api.get(`/api/admin/users?${params.toString()}`);
+      setUsers(data.users || []);
+    } finally { setLoading(false); }
+  }, [q, roleFilter]);
+
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+          <h1 className="display" style={{ fontSize: 32, margin: 0 }}>{t('users_title')}</h1>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button className="pill pill-outline" onClick={() => setShowImport(true)}
+              style={{ padding: '8px 16px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Upload size={13} /> {t('import_csv')}
+            </button>
+            <button className="pill pill-primary" onClick={() => setShowNew(true)}
+              style={{ padding: '8px 16px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Plus size={13} /> {t('new_user')}
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginBottom: 18, flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 280px', maxWidth: 360 }}>
+            <Search size={14} color={T.inkMuted} style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)' }} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search_users')}
+              style={{ width: '100%', padding: '9px 14px 9px 36px', background: T.gray, border: 'none',
+                       borderRadius: 10, fontSize: 13, color: T.ink, outline: 'none' }} />
+          </div>
+          <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
+            style={{ padding: '9px 14px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13, color: T.ink }}>
+            <option value="">{t('all_roles')}</option>
+            <option value="STUDENT">{t('role_student')}</option>
+            <option value="EDUCATOR">{t('role_educator')}</option>
+            <option value="ADMIN">{t('role_admin')}</option>
+          </select>
+        </div>
+
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+              <thead>
+                <tr style={{ background: T.gray }}>
+                  <Th>{t('th_name')}</Th><Th>{t('th_email')}</Th><Th>{t('th_role')}</Th><Th>{t('th_student_num')}</Th><Th>{t('th_sessions')}</Th><Th>{t('th_lti')}</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
+                ) : users.length === 0 ? (
+                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_users_match')}</td></tr>
+                ) : users.map((u) => (
+                  <tr key={u.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+                    <Td><strong style={{ color: T.ink }}>{u.displayName}</strong></Td>
+                    <Td color={T.inkMuted}>{u.email}</Td>
+                    <Td><RoleBadge role={u.role} /></Td>
+                    <Td color={T.inkMuted}>{u.studentNumber || '—'}</Td>
+                    <Td>{u._count?.sessions ?? 0}</Td>
+                    <Td>{u.ltiPlatformId ? <CheckCircle2 size={14} color={T.green} /> : <span style={{ color: T.inkFaint }}>—</span>}</Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {showNew && <NewUserModal onClose={() => setShowNew(false)} onCreated={() => { setShowNew(false); load(); }} t={t} />}
+        {showImport && <ImportCsvModal onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load(); }} t={t} />}
+      </div>
+    </div>
+  );
+}
+
+function Th({ children }) {
+  return <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 10, color: T.inkMuted, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{children}</th>;
+}
+function Td({ children, color }) {
+  return <td style={{ padding: '12px 16px', fontSize: 13, color: color ?? T.ink }}>{children}</td>;
+}
+function RoleBadge({ role }) {
+  const style = role === 'ADMIN' ? { bg: T.redTint, fg: T.red } :
+                role === 'EDUCATOR' ? { bg: T.blueTint, fg: T.blue } :
+                { bg: T.gray, fg: T.inkMuted };
+  return (
+    <span style={{ padding: '2px 8px', fontSize: 10, fontWeight: 500,
+                   background: style.bg, color: style.fg, borderRadius: 4,
+                   textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+      {role}
+    </span>
+  );
+}
+
+function NewUserModal({ onClose, onCreated, t }) {
+  const [form, setForm] = useState({ email: '', displayName: '', studentNumber: '', role: 'STUDENT', password: '' });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  async function submit() {
+    setError(null); setSubmitting(true);
+    try {
+      await api.post('/api/admin/users', {
+        email: form.email.trim().toLowerCase(),
+        displayName: form.displayName.trim(),
+        studentNumber: form.studentNumber.trim() || undefined,
+        role: form.role,
+        password: form.password || undefined,
+      });
+      onCreated();
+    } catch (e) { setError(e.message); } finally { setSubmitting(false); }
+  }
+  return (
+    <Modal title={t('new_user_title')} onClose={onClose}>
+      <TextField label={t('full_name')} value={form.displayName} onChange={(v) => setForm({ ...form, displayName: v })} />
+      <TextField label={t('email')} value={form.email} onChange={(v) => setForm({ ...form, email: v })} type="email" />
+      <TextField label={t('student_number_opt')} value={form.studentNumber} onChange={(v) => setForm({ ...form, studentNumber: v })} />
+      <SelectField label={t('role')} value={form.role} onChange={(v) => setForm({ ...form, role: v })}
+        options={[['STUDENT', t('role_student')], ['EDUCATOR', t('role_educator')], ['ADMIN', t('role_admin')]]} />
+      <TextField label={t('initial_password')} value={form.password} onChange={(v) => setForm({ ...form, password: v })} type="password" />
+      {error && <ErrorBar message={error} />}
+      <ModalActions onCancel={onClose} onSubmit={submit} submitting={submitting} submitLabel={t('create_user')}
+        disabled={!form.email || !form.displayName} t={t} />
+    </Modal>
+  );
+}
+
+function ImportCsvModal({ onClose, onDone, t }) {
+  const [csv, setCsv] = useState(
+    'email,displayName,studentNumber,role,password\nstudent001@school.edu,Student One,M3-001,STUDENT,\n'
+  );
+  const [defaultPw, setDefaultPw] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState(null);
+
+  async function submit() {
+    setError(null); setSubmitting(true);
+    try {
+      const res = await api.post('/api/admin/users/import', { csv, defaultPassword: defaultPw || undefined });
+      setResult(res);
+    } catch (e) { setError(e.message); } finally { setSubmitting(false); }
+  }
+
+  return (
+    <Modal title={t('bulk_import_title')} onClose={onClose} wide>
+      <p style={{ fontSize: 13, color: T.inkMuted, margin: '0 0 10px' }}>
+        {t('csv_header_hint')} <code style={{ background: T.gray, padding: '1px 5px', borderRadius: 4 }}>email,displayName,studentNumber,role,password</code>
+      </p>
+      <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={10}
+        style={{ width: '100%', padding: 12, fontFamily: 'Consolas, monospace', fontSize: 12,
+                 background: T.gray, border: 'none', borderRadius: 8, outline: 'none', marginBottom: 10 }} />
+      <TextField label={t('default_password_label')}
+        value={defaultPw} onChange={setDefaultPw} />
+      {error && <ErrorBar message={error} />}
+      {result && (
+        <div style={{ padding: 12, background: T.greenTint, color: T.green, borderRadius: 8, fontSize: 13, marginTop: 10 }}>
+          ✓ {t('import_attempted', result.attempted, result.created, result.errors?.length || 0)}
+          {result.errors?.length > 0 && (
+            <details style={{ marginTop: 8 }}>
+              <summary style={{ cursor: 'pointer' }}>{t('error_details')}</summary>
+              <ul style={{ marginTop: 6 }}>{result.errors.map((e, i) => <li key={i} style={{ fontSize: 12 }}>{e.email}: {e.reason}</li>)}</ul>
+            </details>
+          )}
+        </div>
+      )}
+      <ModalActions onCancel={onClose} onSubmit={result ? onDone : submit}
+        submitting={submitting} submitLabel={result ? t('done') : t('import_btn')} t={t} />
+    </Modal>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// LTI Platforms page
+// ─────────────────────────────────────────────────────────────
+function LtiView({ t }) {
+  const [platforms, setPlatforms] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [showNew, setShowNew] = useState(false);
+  const [selectedPlatform, setSelectedPlatform] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await api.get('/api/admin/lti-platforms');
+      setPlatforms(d.platforms || []);
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function remove(id) {
+    if (!window.confirm(t('remove_lti_confirm'))) return;
+    await api.delete(`/api/admin/lti-platforms/${id}`);
+    load();
+  }
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+          <div>
+            <h1 className="display" style={{ fontSize: 32, margin: 0 }}>{t('lti_title')}</h1>
+            <p className="body" style={{ fontSize: 14, color: T.inkMuted, marginTop: 4 }}>{t('lti_subtitle')}</p>
+          </div>
+          <button className="pill pill-primary" onClick={() => setShowNew(true)}
+            style={{ padding: '8px 16px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Plus size={13} /> {t('register_platform')}
+          </button>
+        </div>
+
+        {loading ? <LoadingState t={t} /> : platforms.length === 0 ? (
+          <div className="card" style={{ padding: '56px 32px', textAlign: 'center' }}>
+            <div style={{ width: 56, height: 56, borderRadius: 16, background: T.blueTint,
+                          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                          marginBottom: 16 }}>
+              <Link2 size={24} color={T.blue} strokeWidth={1.75} />
+            </div>
+            <div className="subhead" style={{ fontSize: 16, color: T.ink, marginBottom: 6 }}>{t('no_platforms_yet')}</div>
+            <div className="caption" style={{ fontSize: 13, color: T.inkMuted, maxWidth: 420, margin: '0 auto', lineHeight: 1.55 }}>{t('no_platforms_hint')}</div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {platforms.map((p) => (
+              <div key={p.id} className="card"
+                onClick={() => setSelectedPlatform(p)}
+                style={{ padding: 18, display: 'flex', alignItems: 'center', gap: 14,
+                         cursor: 'pointer', transition: 'background 150ms' }}
+                onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(0,113,227,0.02)'}
+                onMouseLeave={(e) => e.currentTarget.style.background = T.white}>
+                <div style={{ width: 42, height: 42, borderRadius: 10, background: T.blueTint,
+                              display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                  <Server size={18} color={T.blue} strokeWidth={1.75} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="subhead" style={{ fontSize: 14, color: T.ink,
+                                                     overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {p.issuer}
+                  </div>
+                  <div className="caption" style={{ fontSize: 11, color: T.inkMuted, marginTop: 3,
+                                                     display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <span>{t('client_label')} <code style={{ color: T.inkSoft }}>{p.clientId}</code></span>
+                    <span>·</span>
+                    <span>{t('deployment_count', p.deploymentIds?.length || 0)}</span>
+                  </div>
+                </div>
+                <button onClick={(e) => { e.stopPropagation(); setSelectedPlatform(p); }} className="pill pill-outline"
+                  style={{ padding: '6px 12px', fontSize: 12 }}>{t('view_config')}</button>
+                <button onClick={(e) => { e.stopPropagation(); remove(p.id); }} title={t('remove_tooltip')}
+                  style={{ padding: 8, background: 'transparent', border: 'none', cursor: 'pointer',
+                           color: T.inkMuted, borderRadius: 8, display: 'flex' }}
+                  onMouseEnter={(e) => e.currentTarget.style.color = T.red}
+                  onMouseLeave={(e) => e.currentTarget.style.color = T.inkMuted}>
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {showNew && <RegisterPlatformModal onClose={() => setShowNew(false)} onCreated={(p) => { setShowNew(false); load(); setSelectedPlatform(p); }} t={t} />}
+        {selectedPlatform && <PlatformDetailModal platform={selectedPlatform} onClose={() => setSelectedPlatform(null)} t={t} />}
+      </div>
+    </div>
+  );
+}
+
+function RegisterPlatformModal({ onClose, onCreated, t }) {
+  const [form, setForm] = useState({
+    issuer: '', clientId: '', authEndpoint: '', tokenEndpoint: '', jwksEndpoint: '',
+    deploymentIds: '',
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const [created, setCreated] = useState(null);
+
+  async function submit() {
+    setError(null); setSubmitting(true);
+    try {
+      const body = {
+        issuer: form.issuer.trim(),
+        clientId: form.clientId.trim(),
+        authEndpoint: form.authEndpoint.trim(),
+        tokenEndpoint: form.tokenEndpoint.trim(),
+        jwksEndpoint: form.jwksEndpoint.trim(),
+        deploymentIds: form.deploymentIds.split(',').map((s) => s.trim()).filter(Boolean),
+      };
+      const res = await api.post('/api/admin/lti-platforms', body);
+      setCreated(res);
+    } catch (e) { setError(e.message); } finally { setSubmitting(false); }
+  }
+
+  if (created) {
+    return (
+      <Modal title={t('platform_registered')} onClose={() => onCreated(created.platform)} wide>
+        <InfoCallout>{t('register_tool_urls')}</InfoCallout>
+        <FormSection title={t('lti_section_identity')} first>
+          {Object.entries(created.toolConfig).map(([k, v]) => (
+            <CopyRow key={k} label={k} value={Array.isArray(v) ? v.join(', ') : v} t={t} />
+          ))}
+        </FormSection>
+        <FormSection title={t('tool_public_key').replace(/:.*$/, '')} subtitle={t('tool_public_key_hint')}>
+          <textarea value={created.platform.toolPublicKey} readOnly rows={6}
+            style={{ width: '100%', padding: 10, fontFamily: 'Consolas, monospace', fontSize: 10,
+                     background: T.gray, border: `1px solid ${T.grayDark}`, borderRadius: 8, outline: 'none',
+                     resize: 'vertical' }} />
+        </FormSection>
+        <ModalActions onCancel={() => onCreated(created.platform)} submitLabel={t('done')}
+          onSubmit={() => onCreated(created.platform)} submitting={false} t={t} />
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal title={t('register_lti_title')} onClose={onClose} wide>
+      <InfoCallout>{t('register_lti_hint')}</InfoCallout>
+
+      <FormSection title={t('lti_section_identity')} subtitle={t('lti_section_identity_sub')} first>
+        <TextField label={t('lti_issuer')} value={form.issuer} onChange={(v) => setForm({ ...form, issuer: v })}
+          placeholder="https://canvas.instructure.com" />
+        <TextField label={t('lti_client_id')} value={form.clientId} onChange={(v) => setForm({ ...form, clientId: v })}
+          placeholder="160000000000123" />
+      </FormSection>
+
+      <FormSection title={t('lti_section_endpoints')} subtitle={t('lti_section_endpoints_sub')}>
+        <TextField label={t('lti_auth_endpoint')} value={form.authEndpoint} onChange={(v) => setForm({ ...form, authEndpoint: v })}
+          placeholder="https://canvas.instructure.com/api/lti/authorize_redirect" />
+        <TextField label={t('lti_token_endpoint')} value={form.tokenEndpoint} onChange={(v) => setForm({ ...form, tokenEndpoint: v })}
+          placeholder="https://canvas.instructure.com/login/oauth2/token" />
+        <TextField label={t('lti_jwks_endpoint')} value={form.jwksEndpoint} onChange={(v) => setForm({ ...form, jwksEndpoint: v })}
+          placeholder="https://canvas.instructure.com/api/lti/security/jwks" />
+      </FormSection>
+
+      <FormSection title={t('lti_section_deployment')} subtitle={t('lti_section_deployment_sub')}>
+        <TextField label={t('lti_deployment_ids')} value={form.deploymentIds} onChange={(v) => setForm({ ...form, deploymentIds: v })}
+          placeholder="1:abc123def456" />
+      </FormSection>
+
+      {error && <ErrorBar message={error} />}
+      <ModalActions onCancel={onClose} onSubmit={submit} submitting={submitting} submitLabel={t('register_generate')}
+        disabled={!form.issuer || !form.clientId || !form.authEndpoint} t={t} />
+    </Modal>
+  );
+}
+
+function PlatformDetailModal({ platform, onClose, t }) {
+  return (
+    <Modal title={t('platform_config_title')} onClose={onClose} wide>
+      <FormSection title={t('lti_section_identity')} first>
+        <CopyRow label={t('lti_issuer_label')} value={platform.issuer} t={t} />
+        <CopyRow label={t('lti_client_id')} value={platform.clientId} t={t} />
+      </FormSection>
+
+      <FormSection title={t('lti_section_endpoints')}>
+        <CopyRow label={t('lti_auth_ep')} value={platform.authEndpoint} t={t} />
+        <CopyRow label={t('lti_token_ep')} value={platform.tokenEndpoint} t={t} />
+        <CopyRow label={t('lti_jwks_ep')} value={platform.jwksEndpoint} t={t} />
+      </FormSection>
+
+      <FormSection title={t('lti_section_tool_kid')}>
+        <CopyRow label={t('lti_tool_kid')} value={platform.toolKid} t={t} />
+      </FormSection>
+
+      <FormSection title={t('lti_section_deployment')}>
+        <div style={{ padding: '10px 12px', background: T.gray, borderRadius: 8, fontSize: 12,
+                      fontFamily: 'Consolas, monospace', color: T.ink,
+                      border: `1px solid ${T.grayDark}` }}>
+          {platform.deploymentIds?.length ? platform.deploymentIds.join(', ') : <span style={{ color: T.inkMuted }}>{t('none_parens')}</span>}
+        </div>
+      </FormSection>
+
+      <ModalActions onCancel={onClose} submitLabel={t('close')} onSubmit={onClose} t={t} />
+    </Modal>
+  );
+}
+
+function CopyRow({ label, value, t }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4, fontWeight: 600 }}>{label}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <code style={{ flex: 1, padding: '8px 10px', background: T.gray, borderRadius: 6, fontSize: 12,
+                       wordBreak: 'break-all', fontFamily: 'Consolas, monospace' }}>{value}</code>
+        <button onClick={() => { navigator.clipboard.writeText(value); setCopied(true); setTimeout(() => setCopied(false), 1200); }}
+          style={{ padding: 8, background: 'transparent', border: 'none', cursor: 'pointer',
+                   color: copied ? T.green : T.inkMuted, borderRadius: 6 }}
+          title={copied ? (t ? t('copied') : 'Copied!') : (t ? t('copy') : 'Copy')}>
+          {copied ? <CheckCircle2 size={14} /> : <Copy size={14} />}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Audit log page
+// ─────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────
+// AI Provider config — per-institution API key + budget
+// ─────────────────────────────────────────────────────────────
+function LlmConfigView({ t }) {
+  const [cfg, setCfg] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [ok, setOk] = useState(null);
+
+  // Editable local state
+  const [provider, setProvider] = useState('anthropic');
+  const [apiKey, setApiKey] = useState('');
+  const [defaultModel, setDefaultModel] = useState('');
+  const [budget, setBudget] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await api.get('/api/admin/llm-config');
+      setCfg(d);
+      if (d.provider) setProvider(d.provider);
+      setDefaultModel(d.defaultModel || '');
+      setBudget(d.monthlyBudgetUsd != null ? String(d.monthlyBudgetUsd) : '');
+    } catch (e) { setErr(e.message); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function save() {
+    setErr(null); setOk(null); setSaving(true);
+    try {
+      const body = {
+        provider,
+        defaultModel: defaultModel.trim() || null,
+        monthlyBudgetUsd: budget === '' ? null : parseFloat(budget),
+      };
+      if (apiKey.trim()) body.apiKey = apiKey.trim();
+      await api.patch('/api/admin/llm-config', body);
+      setApiKey('');
+      setOk(t('saved'));
+      setTimeout(() => setOk(null), 2500);
+      await load();
+    } catch (e) { setErr(e.message); }
+    finally { setSaving(false); }
+  }
+
+  async function clearKey() {
+    if (!window.confirm(t('clear_key_confirm'))) return;
+    setSaving(true); setErr(null);
+    try {
+      await api.patch('/api/admin/llm-config', { clearKey: true });
+      await load();
+    } catch (e) { setErr(e.message); }
+    finally { setSaving(false); }
+  }
+
+  async function resetUsage() {
+    if (!window.confirm(t('reset_usage_confirm'))) return;
+    setSaving(true); setErr(null);
+    try {
+      await api.post('/api/admin/llm-config/reset-usage', {});
+      await load();
+    } catch (e) { setErr(e.message); }
+    finally { setSaving(false); }
+  }
+
+  const PROVIDERS = [
+    { id: 'anthropic', label: 'Anthropic', sub: 'Claude',
+      keyHint: 'sk-ant-api03-…', signup: 'https://console.anthropic.com/settings/keys' },
+    { id: 'openai', label: 'OpenAI', sub: 'GPT',
+      keyHint: 'sk-…', signup: 'https://platform.openai.com/api-keys' },
+    { id: 'google', label: 'Google', sub: 'Gemini',
+      keyHint: 'AIza…', signup: 'https://aistudio.google.com/apikey' },
+  ];
+  const selected = PROVIDERS.find(p => p.id === provider);
+
+  if (loading) return <LoadingState t={t} />;
+
+  const pct = cfg?.usagePercent ?? 0;
+  const barColor = pct >= 90 ? T.red : pct >= 70 ? T.amber : T.blue;
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 880, margin: '0 auto' }}>
+        <div className="kicker" style={{ marginBottom: 8 }}>{t('llm_kicker')}</div>
+        <h1 className="display" style={{ fontSize: 32, margin: 0, marginBottom: 4 }}>{t('llm_title')}</h1>
+        <p className="body" style={{ fontSize: 14, color: T.inkMuted, marginBottom: 28, lineHeight: 1.5 }}>
+          {t('llm_subtitle')}
+        </p>
+
+        {/* Usage meter */}
+        {cfg?.keyConfigured && (
+          <div className="card" style={{ padding: 22, marginBottom: 20 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10 }}>
+              <div>
+                <div className="caption" style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 4 }}>
+                  {t('this_month_spend')}
+                </div>
+                <div className="num" style={{ fontSize: 28, color: T.ink, lineHeight: 1 }}>
+                  ${(cfg.monthlyUsageUsd ?? 0).toFixed(2)}
+                  <span className="caption" style={{ fontSize: 13, color: T.inkMuted, fontWeight: 400, marginLeft: 6 }}>
+                    / {cfg.monthlyBudgetUsd != null ? `$${cfg.monthlyBudgetUsd.toFixed(2)}` : t('no_cap')}
+                  </span>
+                </div>
+              </div>
+              <button onClick={resetUsage} disabled={saving}
+                style={{ padding: '6px 12px', borderRadius: 8, border: 'none',
+                         background: T.gray, color: T.inkSoft, fontSize: 11, cursor: 'pointer',
+                         display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <RefreshCw size={11} /> {t('reset')}
+              </button>
+            </div>
+            {cfg.monthlyBudgetUsd != null && (
+              <>
+                <div style={{ height: 6, background: 'rgba(0,0,0,0.06)', borderRadius: 3, overflow: 'hidden', marginBottom: 6 }}>
+                  <div style={{ width: `${Math.min(100, pct)}%`, height: '100%',
+                                background: barColor, transition: 'width 300ms' }} />
+                </div>
+                <div className="caption" style={{ fontSize: 11, color: T.inkMuted }}>
+                  {t('pct_used', pct)}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Provider selector */}
+        <div className="card" style={{ padding: 24, marginBottom: 20 }}>
+          <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 14 }}>{t('provider_label')}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginBottom: 20 }}>
+            {PROVIDERS.map(p => {
+              const active = provider === p.id;
+              return (
+                <button key={p.id} onClick={() => setProvider(p.id)}
+                  style={{ padding: 14, borderRadius: 10, border: active ? `2px solid ${T.blue}` : '1px solid rgba(0,0,0,0.08)',
+                           background: active ? T.blueTint : T.white, cursor: 'pointer', textAlign: 'left',
+                           transition: 'all 150ms' }}>
+                  <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 2 }}>{p.label}</div>
+                  <div className="caption" style={{ fontSize: 11, color: T.inkMuted }}>{p.sub}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 8 }}>{t('api_key_label')}</div>
+          {cfg?.keyConfigured ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div style={{ padding: '8px 12px', background: T.gray, borderRadius: 8, fontSize: 13,
+                            fontFamily: 'Consolas, monospace', color: T.inkSoft, flex: 1 }}>
+                <CheckCircle2 size={12} color={T.green} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                {cfg.keyMasked || '••••'}
+              </div>
+              <button onClick={clearKey} disabled={saving}
+                style={{ padding: '8px 12px', borderRadius: 8, border: 'none',
+                         background: T.redTint, color: T.red, fontSize: 12, cursor: 'pointer' }}>
+                {t('clear')}
+              </button>
+            </div>
+          ) : (
+            <div style={{ padding: 12, background: T.amberTint, borderRadius: 8, marginBottom: 10,
+                          fontSize: 12, color: T.amber }}>
+              <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              {t('no_key_warning')}
+            </div>
+          )}
+
+          <input type="password" value={apiKey} onChange={e => setApiKey(e.target.value)}
+            placeholder={t('paste_new_key', selected?.label, selected?.keyHint)}
+            style={{ width: '100%', padding: '11px 14px', borderRadius: 8,
+                     border: `1px solid ${T.grayDark}`, background: T.gray,
+                     fontSize: 13, fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink,
+                     marginBottom: 6 }} />
+          <div className="caption" style={{ fontSize: 11, color: T.inkMuted }}>
+            {t('dont_have_one')} <a href={selected?.signup} target="_blank" rel="noreferrer"
+              style={{ color: T.blueLink, textDecoration: 'none' }}>
+              {t('get_key', selected?.label)}
+            </a>
+          </div>
+        </div>
+
+        {/* Budget + default model */}
+        <div className="card" style={{ padding: 24, marginBottom: 20 }}>
+          <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 14 }}>{t('budget_model')}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div>
+              <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 4 }}>
+                {t('monthly_budget')}
+              </div>
+              <div style={{ position: 'relative' }}>
+                <DollarSign size={14} color={T.inkMuted}
+                  style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+                <input type="number" step="10" min="0" value={budget}
+                  onChange={e => setBudget(e.target.value)} placeholder={t('budget_placeholder')}
+                  style={{ width: '100%', padding: '10px 14px 10px 32px', borderRadius: 8,
+                           border: `1px solid ${T.grayDark}`, background: T.gray, fontSize: 13,
+                           outline: 'none', color: T.ink, fontFamily: FONT_STACK }} />
+              </div>
+              <div className="caption" style={{ fontSize: 10, color: T.inkMuted, marginTop: 4 }}>
+                {t('budget_hint')}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 4 }}>
+                {t('default_model')}
+              </div>
+              <input type="text" value={defaultModel} onChange={e => setDefaultModel(e.target.value)}
+                style={{ width: '100%', padding: '10px 14px', borderRadius: 8,
+                         border: `1px solid ${T.grayDark}`, background: T.gray, fontSize: 13,
+                         fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink }} />
+              <div className="caption" style={{ fontSize: 10, color: T.inkMuted, marginTop: 4 }}>
+                {t('model_blank_hint')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {err && <ErrorBar message={err} />}
+        {ok && (
+          <div style={{ padding: '10px 14px', background: T.greenTint, color: T.green,
+                        borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
+            <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} /> {ok}
+          </div>
+        )}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          <button onClick={load} disabled={saving}
+            style={{ padding: '10px 18px', borderRadius: 980, border: 'none',
+                     background: T.gray, color: T.inkSoft, fontSize: 13, cursor: 'pointer' }}>
+            {t('reload')}
+          </button>
+          <button onClick={save} disabled={saving}
+            style={{ padding: '10px 22px', borderRadius: 980, border: 'none',
+                     background: saving ? T.grayDark : T.blue,
+                     color: saving ? T.inkMuted : T.white,
+                     fontSize: 13, fontWeight: 500, cursor: saving ? 'wait' : 'pointer' }}>
+            {saving ? t('saving') : t('save')}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AuditView({ t }) {
+  const [logs, setLogs] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [actionFilter, setActionFilter] = useState('');
+  const [actorFilter, setActorFilter] = useState('');
+  const [targetTypeFilter, setTargetTypeFilter] = useState('');
+  const [targetIdFilter, setTargetIdFilter] = useState('');
+  const [since, setSince] = useState('');
+  const [until, setUntil] = useState('');
+  const [limit, setLimit] = useState('100');
+  const [selectedMetadata, setSelectedMetadata] = useState(null);
+
+  const buildParams = useCallback((extra = {}) => {
+    const params = new URLSearchParams();
+    if (actionFilter) params.set('action', actionFilter);
+    if (actorFilter.trim()) params.set('actor', actorFilter.trim());
+    if (targetTypeFilter.trim()) params.set('targetType', targetTypeFilter.trim());
+    if (targetIdFilter.trim()) params.set('targetId', targetIdFilter.trim());
+    if (since) params.set('since', new Date(`${since}T00:00:00`).toISOString());
+    if (until) params.set('until', new Date(`${until}T23:59:59`).toISOString());
+    if (limit) params.set('limit', limit);
+    Object.entries(extra).forEach(([key, value]) => params.set(key, value));
+    return params;
+  }, [actionFilter, actorFilter, targetTypeFilter, targetIdFilter, since, until, limit]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await api.get(`/api/admin/audit?${buildParams().toString()}`);
+      setLogs(d.logs || []);
+    } finally { setLoading(false); }
+  }, [buildParams]);
+  useEffect(() => { load(); }, [load]);
+
+  const clearFilters = () => {
+    setActionFilter(''); setActorFilter(''); setTargetTypeFilter(''); setTargetIdFilter('');
+    setSince(''); setUntil(''); setLimit('100');
+  };
+
+  const exportCsv = async () => {
+    const params = buildParams({ format: 'csv' });
+    await api.download(`/api/admin/audit?${params.toString()}`, `clincomm-audit-${new Date().toISOString().slice(0, 10)}.csv`);
+  };
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+        <h1 className="display" style={{ fontSize: 32, margin: 0, marginBottom: 4 }}>{t('audit_title')}</h1>
+        <p className="body" style={{ fontSize: 14, color: T.inkMuted, marginBottom: 20 }}>
+          {t('audit_subtitle')}
+        </p>
+        <div className="card" style={{ padding: 16, marginBottom: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+            <select value={actionFilter} onChange={(e) => setActionFilter(e.target.value)}
+              style={{ padding: '9px 12px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13 }}>
+              <option value="">{t('all_actions')}</option>
+              <option value="auth">auth.*</option>
+              <option value="session">session.*</option>
+              <option value="cohort">cohort.*</option>
+              <option value="assignment">assignment.*</option>
+              <option value="admin">admin.*</option>
+              <option value="privacy">privacy.*</option>
+              <option value="lti">lti.*</option>
+              <option value="export">export.*</option>
+              <option value="evaluation">evaluation.*</option>
+              <option value="review">review.*</option>
+            </select>
+            <input value={actorFilter} onChange={(e) => setActorFilter(e.target.value)} placeholder={t('audit_actor_id')}
+              style={{ padding: '9px 12px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13 }} />
+            <input value={targetTypeFilter} onChange={(e) => setTargetTypeFilter(e.target.value)} placeholder={t('audit_target_type')}
+              style={{ padding: '9px 12px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13 }} />
+            <input value={targetIdFilter} onChange={(e) => setTargetIdFilter(e.target.value)} placeholder={t('audit_target_id')}
+              style={{ padding: '9px 12px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13 }} />
+            <label style={{ fontSize: 11, color: T.inkMuted }}>
+              {t('audit_since')}
+              <input type="date" value={since} onChange={(e) => setSince(e.target.value)}
+                style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px 10px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13 }} />
+            </label>
+            <label style={{ fontSize: 11, color: T.inkMuted }}>
+              {t('audit_until')}
+              <input type="date" value={until} onChange={(e) => setUntil(e.target.value)}
+                style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px 10px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13 }} />
+            </label>
+            <label style={{ fontSize: 11, color: T.inkMuted }}>
+              {t('audit_limit')}
+              <input type="number" min="1" max="1000" value={limit} onChange={(e) => setLimit(e.target.value)}
+                style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px 10px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13 }} />
+            </label>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 12, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 12, color: T.inkMuted }}>{t('audit_export_note')}</span>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={clearFilters} style={{ padding: '9px 14px', borderRadius: 980, border: 'none', background: T.gray, color: T.inkSoft, fontSize: 13, cursor: 'pointer' }}>{t('audit_clear_filters')}</button>
+              <button onClick={load} style={{ padding: '9px 14px', borderRadius: 980, border: 'none', background: T.gray, color: T.inkSoft, fontSize: 13, cursor: 'pointer' }}>{t('reload')}</button>
+              <button onClick={exportCsv} style={{ padding: '9px 14px', borderRadius: 980, border: 'none', background: T.blue, color: T.white, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                <Download size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />{t('audit_export_csv')}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 860 }}>
+              <thead>
+                <tr style={{ background: T.gray }}>
+                  <Th>{t('th_when')}</Th><Th>{t('th_actor')}</Th><Th>{t('th_action')}</Th><Th>{t('th_target')}</Th><Th>{t('th_ip')}</Th><Th>{t('audit_metadata')}</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
+                ) : logs.length === 0 ? (
+                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_audit_entries')}</td></tr>
+                ) : logs.map((l) => (
+                  <tr key={l.id} style={{ borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+                    <Td color={T.inkMuted}>{new Date(l.createdAt).toLocaleString()}</Td>
+                    <Td>{l.actor?.displayName ?? '—'} <span style={{ color: T.inkFaint, fontSize: 11 }}>({l.actor?.role ?? 'system'})</span></Td>
+                    <Td><code style={{ fontSize: 11, background: T.gray, padding: '2px 6px', borderRadius: 4 }}>{l.action}</code></Td>
+                    <Td color={T.inkMuted}>{l.targetType ? `${l.targetType}/${(l.targetId || '').slice(0, 12)}${(l.targetId || '').length > 12 ? '…' : ''}` : '—'}</Td>
+                    <Td color={T.inkFaint}>{l.metadata?.ip ?? '—'}</Td>
+                    <Td><button onClick={() => setSelectedMetadata(l.metadata || {})} style={{ border: 'none', background: T.gray, borderRadius: 8, padding: '5px 9px', fontSize: 12, cursor: 'pointer' }}>{t('audit_metadata')}</button></Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      {selectedMetadata && (
+        <Modal title={t('audit_metadata')} onClose={() => setSelectedMetadata(null)} wide>
+          <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', background: T.gray, borderRadius: 10, padding: 12, fontSize: 12, maxHeight: '60vh', overflow: 'auto' }}>
+            {JSON.stringify(selectedMetadata, null, 2)}
+          </pre>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Shared components
+// ─────────────────────────────────────────────────────────────
+function Modal({ title, onClose, children, wide }) {
+  // Rendered via a React portal to document.body. Necessary because
+  // this Admin console wraps each view in a `.fade-up` div with a CSS
+  // animation that leaves `transform` set on the element. Any ancestor
+  // with a non-none transform captures `position: fixed` descendants,
+  // causing the backdrop to not cover the full viewport. The portal
+  // escapes that containing block by rendering at <body> level.
+  return createPortal(
+    <div onClick={onClose}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
+               zIndex: 100, display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
+               padding: '6vh 20px 20px', animation: 'fadeIn 150ms ease-out' }}>
+      <div onClick={(e) => e.stopPropagation()}
+        style={{ background: T.white, borderRadius: 14,
+                 maxWidth: wide ? 640 : 440, width: '100%', maxHeight: '90vh',
+                 display: 'flex', flexDirection: 'column',
+                 boxShadow: '0 24px 64px rgba(0,0,0,0.2)', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                      padding: '18px 24px', borderBottom: `1px solid ${T.grayDark}`,
+                      flexShrink: 0, background: T.white }}>
+          <div className="title" style={{ fontSize: 18 }}>{title}</div>
+          <button onClick={onClose} aria-label="Close"
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer',
+                     color: T.inkMuted, padding: 4, lineHeight: 0 }}>
+            <XIcon size={18} />
+          </button>
+        </div>
+        <div style={{ padding: 24, overflowY: 'auto', flex: 1 }}>
+          {children}
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+function TextField({ label, value, onChange, type = 'text', placeholder }) {
+  const isUrlish = /endpoint|url|issuer/i.test(label);
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 6 }}>{label}</div>
+      <input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+        style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${T.grayDark}`,
+                 background: T.white, fontSize: 13, outline: 'none',
+                 fontFamily: isUrlish ? 'Consolas, monospace' : FONT_STACK,
+                 transition: 'border-color 150ms, box-shadow 150ms' }}
+        onFocus={(e) => { e.target.style.borderColor = T.blue; e.target.style.boxShadow = `0 0 0 3px ${T.blueTint}`; }}
+        onBlur={(e) => { e.target.style.borderColor = T.grayDark; e.target.style.boxShadow = 'none'; }} />
+    </div>
+  );
+}
+function SelectField({ label, value, onChange, options }) {
+  return (
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 4 }}>{label}</div>
+      <select value={value} onChange={(e) => onChange(e.target.value)}
+        style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: `1px solid ${T.grayDark}`,
+                 background: T.gray, fontSize: 13, outline: 'none' }}>
+        {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+    </div>
+  );
+}
+// Section block for grouping related fields inside a modal. Gives each
+// group a small header + optional subtitle so users can scan 6+ fields
+// without feeling overwhelmed.
+function FormSection({ title, subtitle, children, first }) {
+  return (
+    <div style={{ marginTop: first ? 0 : 22, flexShrink: 0 }}>
+      <div style={{ paddingBottom: 8, marginBottom: 12, borderBottom: `1px solid ${T.grayDark}` }}>
+        <div style={{ fontSize: 12, color: T.ink, fontWeight: 600 }}>
+          {title}
+        </div>
+        {subtitle && (
+          <div style={{ fontSize: 12, color: T.inkMuted, marginTop: 4, lineHeight: 1.45 }}>
+            {subtitle}
+          </div>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+// Callout box used at the top of modals for an "info banner" feel. Softer
+// than a raw paragraph, gives the hint prominence without shouting.
+function InfoCallout({ children }) {
+  return (
+    <div style={{ padding: '12px 14px', background: T.blueTint, borderRadius: 10,
+                  borderLeft: `3px solid ${T.blue}`, marginBottom: 18,
+                  fontSize: 12.5, color: T.inkSoft, lineHeight: 1.55, flexShrink: 0 }}>
+      {children}
+    </div>
+  );
+}
+
+function ErrorBar({ message }) {
+  return (
+    <div style={{ background: T.redTint, color: T.red, padding: '10px 14px', borderRadius: 8, fontSize: 13, marginTop: 8 }}>
+      {message}
+    </div>
+  );
+}
+function ModalActions({ onCancel, onSubmit, submitting, submitLabel, disabled, t }) {
+  return (
+    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 20 }}>
+      {onCancel && (
+        <button onClick={onCancel} style={{ padding: '8px 16px', borderRadius: 980, border: 'none',
+                                            background: T.gray, color: T.inkSoft, fontSize: 13, cursor: 'pointer' }}>
+          {t ? t('cancel') : 'Cancel'}
+        </button>
+      )}
+      <button onClick={onSubmit} disabled={submitting || disabled}
+        style={{ padding: '8px 18px', borderRadius: 980, border: 'none',
+                 background: submitting || disabled ? T.grayDark : T.blue,
+                 color: submitting || disabled ? T.inkMuted : T.white,
+                 fontSize: 13, fontWeight: 500, cursor: submitting ? 'wait' : 'pointer' }}>
+        {submitting ? (t ? t('working') : 'Working…') : submitLabel}
+      </button>
+    </div>
+  );
+}

@@ -1,0 +1,19 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+function read(rel) { return fs.readFileSync(path.join(projectRoot, rel), 'utf8'); }
+function assertIncludes(rel, needle, label = needle) {
+  const text = read(rel);
+  if (!text.includes(needle)) throw new Error(`${rel} is missing ${label}`);
+}
+
+assertIncludes('backend/src/index.ts', "'/api/evaluations'", 'evaluations router mount');
+assertIncludes('backend/src/routes/evaluations.ts', 'signEvaluationToken', 'signed backend evaluation token');
+assertIncludes('backend/src/routes/sessions.ts', 'EVALUATION_REQUIRE_SIGNED', 'signed evaluation requirement');
+assertIncludes('backend/src/routes/sessions.ts', 'transcriptHash', 'transcript hash verification');
+assertIncludes('backend/src/lib/env.ts', 'EVALUATION_REQUIRE_SIGNED', 'evaluation integrity env flag');
+assertIncludes('backend/prisma/migrations/20260428000000_initial/migration.sql', 'CREATE TABLE "Session"', 'initial Prisma migration');
+
+console.log('School-trial backend gates verified.');

@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: clincomm-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: clincomm
+      POSTGRES_PASSWORD: clincomm_dev_pw
+      POSTGRES_DB: clincomm
+    ports:
+      - "5432:5432"
+    volumes:
+      - clincomm-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clincomm"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: clincomm-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: clincomm-migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://clincomm:clincomm_dev_pw@postgres:5432/clincomm?schema=public
+      JWT_SECRET: ${JWT_SECRET:-dev_secret_change_in_production_this_is_at_least_48_chars}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-dev_field_encryption_key_change_in_production_48_chars}
+      TOOL_BASE_URL: http://localhost:4000
+      FRONTEND_BASE_URL: http://localhost:5173
+    command: ["npx", "prisma", "migrate", "deploy"]
+
+  server:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: clincomm-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      NODE_ENV: development
+      DATABASE_URL: postgresql://clincomm:clincomm_dev_pw@postgres:5432/clincomm?schema=public
+      JWT_SECRET: ${JWT_SECRET:-dev_secret_change_in_production_this_is_at_least_48_chars}
+      JWT_ISSUER: clincomm
+      JWT_ACCESS_TTL: 15m
+      JWT_REFRESH_TTL: 30d
+      CORS_ORIGINS: http://localhost:5173,http://localhost:4173,http://127.0.0.1:5173,http://127.0.0.1:4173
+      TOOL_BASE_URL: http://localhost:4000
+      TOOL_NAME: ClinComm
+      FRONTEND_BASE_URL: http://localhost:5173
+      ANTHROPIC_KEY: ${ANTHROPIC_KEY:-}
+      OPENAI_KEY: ${OPENAI_KEY:-}
+      GOOGLE_KEY: ${GOOGLE_KEY:-}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-dev_field_encryption_key_change_in_production_48_chars}
+      LLM_RATE_LIMIT_PER_MIN: ${LLM_RATE_LIMIT_PER_MIN:-20}
+      LLM_MAX_CONCURRENT: ${LLM_MAX_CONCURRENT:-10}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2000}
+      LLM_ALLOW_CLIENT_MODEL_OVERRIDE: ${LLM_ALLOW_CLIENT_MODEL_OVERRIDE:-false}
+      LLM_ALLOW_RAG_OPTOUT: ${LLM_ALLOW_RAG_OPTOUT:-false}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      EVALUATION_REQUIRE_SIGNED: ${EVALUATION_REQUIRE_SIGNED:-true}
+      EVALUATION_TOKEN_TTL: ${EVALUATION_TOKEN_TTL:-24h}
+      LOG_LEVEL: info
+    ports:
+      - "4000:4000"
+
+volumes:
+  clincomm-pgdata:

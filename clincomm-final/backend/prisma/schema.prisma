@@ -1,0 +1,503 @@
+// ─────────────────────────────────────────────────────────────
+// ClinComm — Database schema
+// ─────────────────────────────────────────────────────────────
+// Multi-tenant by Institution. Roles: student, educator, admin.
+// Core flows:
+//   - Students do Sessions against Scenarios; results stored as Records
+//   - Educators organize students into Cohorts
+//   - Educators create Assignments (scenarios a cohort should complete)
+//   - Educators leave Reviews/Comments on specific sessions
+//   - Admins manage institution-level users and cohorts
+//   - All sensitive reads/writes go through an AuditLog
+// ─────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────── TENANCY ───────────
+model Institution {
+  id           String   @id @default(cuid())
+  name         String
+  shortCode    String   @unique            // e.g. "ntu-med"
+  department   String?                     // e.g. "Dept. of Psychiatry"
+  country      String?                     // ISO-3166 alpha-2
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // ─── Per-institution LLM config (Phase 6 · P3) ───
+  // Each institution brings its own API key. We never store plaintext —
+  // llmApiKeyCipher is encrypted with the server's FIELD_ENCRYPTION_KEY
+  // using AES-256-GCM. See src/lib/crypto.ts.
+  llmProvider         String?       // 'anthropic' | 'openai' | 'google'  (null = not configured)
+  llmApiKeyCipher     String?       @db.Text
+  llmDefaultModel     String?       // override default model for this institution
+
+  // Soft monthly budget (USD). When llmMonthlyUsageUsd >= llmMonthlyBudgetUsd,
+  // the proxy returns 429 'institution_budget_exceeded' until reset.
+  llmMonthlyBudgetUsd Float?        // null = unlimited
+  llmMonthlyUsageUsd  Float         @default(0)
+  llmLastUsageReset   DateTime      @default(now())
+
+  users        User[]
+  cohorts      Cohort[]
+  ltiPlatforms LtiPlatform[]
+  ragSources   RagSource[]
+  ragChunks    RagChunk[]
+  ragUsageLogs RagUsageLog[]
+  dataRequests DataRequest[]
+}
+
+// ─────────── IDENTITY + RBAC ───────────
+enum Role {
+  STUDENT
+  EDUCATOR
+  ADMIN
+}
+
+model User {
+  id             String       @id @default(cuid())
+  institutionId  String
+  institution    Institution  @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  email          String
+  passwordHash   String?                   // null if SSO-only
+  displayName    String
+  studentNumber  String?                   // e.g. "M3-018" — institution-local ID
+  role           Role         @default(STUDENT)
+  isActive       Boolean      @default(true)
+
+  // LTI linkage (optional — set if user came in via LTI)
+  ltiSub         String?                   // LTI 1.3 'sub' claim
+  ltiPlatformId  String?
+  ltiPlatform    LtiPlatform? @relation(fields: [ltiPlatformId], references: [id])
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  sessions       Session[]    @relation("UserSessions")
+  authSessions   AuthSession[]
+  reviewsWritten Review[]     @relation("ReviewAuthor")
+  memberships    CohortMember[]
+  cohortsOwned   Cohort[]     @relation("CohortEducator")
+  assignmentsCreated Assignment[] @relation("AssignmentAuthor")
+  assignmentStatus   AssignmentCompletion[]
+  auditLogs      AuditLog[]   @relation("AuditActor")
+  ragSourcesCreated  RagSource[] @relation("RagSourceCreatedBy")
+  ragSourcesReviewed RagSource[] @relation("RagSourceReviewedBy")
+  ragUsageLogs       RagUsageLog[] @relation("RagUsageUser")
+  dataRequestsSubmitted DataRequest[] @relation("DataRequestRequester")
+  dataRequestsTargeted  DataRequest[] @relation("DataRequestTarget")
+  dataRequestsFulfilled DataRequest[] @relation("DataRequestFulfilledBy")
+
+  // Unique within an institution
+  @@unique([institutionId, email])
+  @@unique([institutionId, studentNumber])
+  @@unique([ltiPlatformId, ltiSub])
+  @@index([institutionId, role])
+}
+
+model AuthSession {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  refreshTokenHash String    @unique
+  userAgent        String?   @db.Text
+  ipAddress        String?
+
+  createdAt        DateTime  @default(now())
+  rotatedAt        DateTime?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@index([revokedAt])
+}
+
+// ─────────── COHORTS (classes / groups) ───────────
+model Cohort {
+  id             String         @id @default(cuid())
+  institutionId  String
+  institution    Institution    @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  name           String                     // e.g. "M3 Psychiatry Rotation"
+  term           String                     // e.g. "Spring 2026"
+  educatorId     String                     // primary educator
+  educator       User           @relation("CohortEducator", fields: [educatorId], references: [id])
+
+  isArchived     Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  members        CohortMember[]
+  assignments    Assignment[]
+
+  @@index([institutionId, term])
+}
+
+model CohortMember {
+  id          String   @id @default(cuid())
+  cohortId    String
+  userId      String
+  cohort      Cohort   @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt    DateTime @default(now())
+
+  @@unique([cohortId, userId])
+  @@index([userId])
+}
+
+// ─────────── SESSIONS (actual practice records) ───────────
+model Session {
+  id             String         @id @default(cuid())
+  userId         String
+  user           User           @relation("UserSessions", fields: [userId], references: [id], onDelete: Cascade)
+
+  scenarioId     String                     // client-known id e.g. "anxiety-james"
+  scenarioTitle  String
+  scenarioCategory String                   // depression, anxiety, ...
+  scenarioVersion String       @default("2026.04-pilot")
+  rubricVersion   String       @default("clincomm-communication-rubric-v1")
+
+  // Evaluation traceability: lets faculty and institutions audit which rubric/model
+  // generated the formative feedback without trusting client-supplied scores.
+  evaluationVersion String?
+  evaluationModel   String?
+  evaluationProvider String?
+  evaluatedAt       DateTime?
+
+  startedAt      DateTime       @default(now())
+  completedAt    DateTime?
+  durationSec    Int            @default(0)
+  messageCount   Int            @default(0)
+
+  // Transcript: array of {role: 'user'|'patient', content, arousal, ts}
+  transcript     Json           @default("[]")
+
+  // Scores
+  scoreEmpathy   Float?
+  scoreTechnique Float?
+  scoreSafety    Float?
+  scoreOverall   Float?
+
+  // Feedback
+  keyMoments     Json?                      // array of {turnIndex, type, note, modelResponse}
+  feedback       Json?                      // {strengths, growth}
+  techniquesUsed Json?                      // string[] of technique names the evaluator tagged
+  expertDemoText String?        @db.Text
+
+  // Faculty workflow for school pilots. AI feedback remains formative; these
+  // fields let educators/admins mark sessions as reviewed or requiring follow-up
+  // without changing the original AI scores. Values: PENDING | REVIEWED | FLAGGED.
+  facultyReviewStatus String    @default("PENDING")
+  facultyReviewNote   String?   @db.Text
+  facultyReviewedAt   DateTime?
+  facultyReviewerId   String?
+
+  // Assignment linkage (if this session fulfils an assignment)
+  assignmentCompletionId String?
+  assignmentCompletion   AssignmentCompletion? @relation(fields: [assignmentCompletionId], references: [id])
+
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  reviews        Review[]
+
+  @@index([userId, completedAt])
+  @@index([scenarioId])
+  @@index([scenarioVersion])
+  @@index([rubricVersion])
+  @@index([assignmentCompletionId])
+  @@index([facultyReviewStatus, completedAt])
+}
+
+// ─────────── REVIEWS (educator comments on a session) ───────────
+model Review {
+  id         String   @id @default(cuid())
+  sessionId  String
+  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  authorId   String
+  author     User     @relation("ReviewAuthor", fields: [authorId], references: [id])
+
+  // Per-turn comment: if turnIndex is null, it's a whole-session comment
+  turnIndex  Int?
+  body       String   @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([sessionId])
+  @@index([authorId])
+}
+
+// ─────────── ASSIGNMENTS (educator → cohort) ───────────
+model Assignment {
+  id           String     @id @default(cuid())
+  cohortId     String
+  cohort       Cohort     @relation(fields: [cohortId], references: [id], onDelete: Cascade)
+
+  authorId     String
+  author       User       @relation("AssignmentAuthor", fields: [authorId], references: [id])
+
+  title        String
+  instructions String?    @db.Text
+  scenarioIds  String[]                     // array of scenario ids students must complete
+  scenarioVersions Json?                    // snapshot: scenario id -> scenario/rubric version at assignment creation
+  rubricVersion String?                     // default rubric for this assignment snapshot
+
+  dueAt        DateTime?
+  isPublished  Boolean    @default(false)
+
+  // For LTI AGS gradebook sync
+  ltiLineItemId  String?
+  ltiMaxScore    Float?    @default(10)
+
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  completions  AssignmentCompletion[]
+
+  @@index([cohortId])
+}
+
+// One row per (student, assignment): tracks which scenarios they've completed
+model AssignmentCompletion {
+  id             String     @id @default(cuid())
+  assignmentId   String
+  assignment     Assignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  completedScenarioIds String[]
+  completedAt    DateTime?
+  linkedSessions Session[]                  // backref via Session.assignmentCompletionId
+
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  @@unique([assignmentId, userId])
+  @@index([userId])
+}
+
+// ─────────── LTI 1.3 PLATFORM REGISTRY ───────────
+// Each institution can register N LTI platforms (Canvas, Moodle, Blackboard).
+// Registration produces the cryptographic handshake material.
+// RAG knowledge lifecycle. Sources are uploaded/curated by an institution,
+// split into chunks, then approved by a clinical reviewer before production use.
+enum RagReviewStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  DEPRECATED
+}
+
+enum DataRequestType {
+  EXPORT
+  DELETE
+}
+
+enum DataRequestStatus {
+  REQUESTED
+  IN_REVIEW
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+model DataRequest {
+  id             String            @id @default(cuid())
+  institutionId  String
+  institution    Institution       @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  requesterId    String
+  requester      User              @relation("DataRequestRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+
+  targetUserId   String
+  targetUser     User              @relation("DataRequestTarget", fields: [targetUserId], references: [id], onDelete: Cascade)
+
+  type           DataRequestType
+  status         DataRequestStatus @default(REQUESTED)
+  message        String?           @db.Text
+  adminNote      String?           @db.Text
+
+  fulfilledById  String?
+  fulfilledBy    User?             @relation("DataRequestFulfilledBy", fields: [fulfilledById], references: [id], onDelete: SetNull)
+  completedAt    DateTime?
+
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([institutionId, status, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([requesterId, createdAt])
+}
+
+model RagSource {
+  id             String       @id @default(cuid())
+  institutionId  String
+  institution    Institution  @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  title          String
+  sourceType     String       @default("article")
+  authors        String?
+  year           Int?
+  doi            String?
+  pmid           String?
+  url            String?
+  license        String?
+  abstract       String?      @db.Text
+
+  specialty      String?
+  category       String       @default("general")
+  tags           String[]
+
+  status         RagReviewStatus @default(DRAFT)
+  version        Int          @default(1)
+  sourceHash     String?
+
+  createdById    String?
+  createdBy      User?        @relation("RagSourceCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  reviewedById   String?
+  reviewedBy     User?        @relation("RagSourceReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewNotes    String?      @db.Text
+  submittedAt    DateTime?
+  approvedAt     DateTime?
+  deprecatedAt   DateTime?
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  chunks         RagChunk[]
+
+  @@index([institutionId, status])
+  @@index([institutionId, specialty, category])
+  @@index([institutionId, doi])
+  @@index([institutionId, pmid])
+}
+
+model RagChunk {
+  id             String       @id @default(cuid())
+  sourceId       String
+  source         RagSource    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  institutionId  String
+  institution    Institution  @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  chunkIndex     Int
+  title          String
+  content        String       @db.Text
+  contentHash    String
+
+  specialty      String?
+  category       String       @default("general")
+  tags           String[]
+  technique      String?
+  status         RagReviewStatus @default(DRAFT)
+
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([sourceId, chunkIndex])
+  @@index([institutionId, status])
+  @@index([institutionId, status, specialty, category])
+  @@index([contentHash])
+}
+
+model RagUsageLog {
+  id             String       @id @default(cuid())
+  institutionId  String
+  institution    Institution  @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  userId         String?
+  user           User?        @relation("RagUsageUser", fields: [userId], references: [id], onDelete: SetNull)
+  scenarioId     String?
+  specialty      String?
+  category       String?
+
+  // Do not store the full prompt/query here; keep enough for traceability.
+  queryHash      String
+  chunkIds       String[]     @default([])
+  citations      Json         @default("[]")
+
+  createdAt      DateTime     @default(now())
+
+  @@index([institutionId, createdAt])
+  @@index([userId, createdAt])
+  @@index([scenarioId])
+}
+
+model LtiPlatform {
+  id             String       @id @default(cuid())
+  institutionId  String
+  institution    Institution  @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  issuer         String                     // e.g. https://canvas.instructure.com
+  clientId       String
+  authEndpoint   String                     // /authorize
+  tokenEndpoint  String                     // /token
+  jwksEndpoint   String                     // platform's JWKS URL
+
+  // Tool's own keypair for signing outgoing requests (per-platform rotation possible)
+  toolPrivateKey String       @db.Text
+  toolPublicKey  String       @db.Text
+  toolKid        String                     // key id
+
+  deploymentIds  String[]                   // accepted deployment_ids from this platform
+
+  createdAt      DateTime     @default(now())
+  users          User[]
+
+  @@unique([issuer, clientId])
+}
+
+// Short-lived LTI login state (login_initiation → auth callback)
+model LtiLoginState {
+  id           String   @id @default(cuid())
+  state        String   @unique
+  nonce        String
+  issuer       String
+  clientId     String
+  loginHint    String
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@index([expiresAt])
+}
+
+// Short-lived one-time launch handoff codes used after LTI launch redirects.
+// Stored in DB so LTI works across multi-instance deployments.
+model LtiLaunchCode {
+  id        String   @id @default(cuid())
+  codeHash  String   @unique
+  payload   Json
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+// ─────────── AUDIT LOG ───────────
+model AuditLog {
+  id             String   @id @default(cuid())
+  actorId        String?
+  actor          User?    @relation("AuditActor", fields: [actorId], references: [id])
+  institutionId  String?
+
+  action         String                     // e.g. "session.read", "user.export"
+  targetType     String?                    // "user", "session", "cohort", "assignment"
+  targetId       String?
+  metadata       Json?                      // extra context (IP, UA, filter params)
+
+  createdAt      DateTime @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([institutionId, createdAt])
+  @@index([action, createdAt])
+}
