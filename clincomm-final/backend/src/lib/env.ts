@@ -75,7 +75,16 @@ export const env = {
   ...parsed.data,
   EVALUATION_REQUIRE_SIGNED: parsed.data.EVALUATION_REQUIRE_SIGNED ?? (parsed.data.NODE_ENV === 'production'),
 };
+
+const deploymentCorsOrigins = [
+  // Cloudflare Pages production and current preview domains for this pilot.
+  // Keep these as a deployment safety net so Render env drift does not break login.
+  'https://clincomm.pages.dev',
+  'https://d9ca1913.clincomm.pages.dev',
+];
+
 export const corsOrigins = Array.from(new Set([
   ...env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),
   env.FRONTEND_BASE_URL,
+  ...deploymentCorsOrigins,
 ]));
