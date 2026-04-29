@@ -31,15 +31,15 @@ services:
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://clincomm-demo.com
+        value: https://d9ca1913.clincomm.pages.dev,https://clincomm-demo.com
       - key: TOOL_BASE_URL
-        value: https://api.clincomm-demo.com
+        value: https://clincomm-expo-api.onrender.com
       - key: TOOL_NAME
         value: ClinComm
       - key: TOOL_DESCRIPTION
         value: Evidence-based simulated patient training
       - key: FRONTEND_BASE_URL
-        value: https://clincomm-demo.com
+        value: https://d9ca1913.clincomm.pages.dev
       - key: EVALUATION_REQUIRE_SIGNED
         value: "true"
       - key: EVALUATION_TOKEN_TTL

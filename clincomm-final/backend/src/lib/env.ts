@@ -75,4 +75,7 @@ export const env = {
   ...parsed.data,
   EVALUATION_REQUIRE_SIGNED: parsed.data.EVALUATION_REQUIRE_SIGNED ?? (parsed.data.NODE_ENV === 'production'),
 };
-export const corsOrigins = env.CORS_ORIGINS.split(',').map((s) => s.trim());
+export const corsOrigins = Array.from(new Set([
+  ...env.CORS_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean),
+  env.FRONTEND_BASE_URL,
+]));
