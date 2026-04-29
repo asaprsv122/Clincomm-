@@ -31,7 +31,7 @@ services:
       - key: FIELD_ENCRYPTION_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://d9ca1913.clincomm.pages.dev,https://clincomm-demo.com
+        value: https://clincomm.pages.dev,https://d9ca1913.clincomm.pages.dev,https://clincomm-demo.com
       - key: TOOL_BASE_URL
         value: https://clincomm-expo-api.onrender.com
       - key: TOOL_NAME
