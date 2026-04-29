@@ -705,6 +705,7 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
     const data: Record<string, any> = {};
     if (body.provider !== undefined) data.llmProvider = body.provider;
     const providerForConfig = (body.provider || inst.llmProvider) as Provider | null;
+    let modelForValidation = inst.llmDefaultModel || null;
     if (body.defaultModel !== undefined) {
       const model = body.defaultModel?.trim() || null;
       const impliedProvider = model ? providerForModel(model) : null;
@@ -716,6 +717,7 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
         );
       }
       data.llmDefaultModel = model;
+      modelForValidation = model;
     }
     if (body.monthlyBudgetUsd !== undefined) data.llmMonthlyBudgetUsd = body.monthlyBudgetUsd;
 
@@ -731,7 +733,11 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
       // Validate the key with a tiny upstream call
       try {
         await callLLM(
-          { messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 },
+          {
+            ...(modelForValidation ? { model: modelForValidation } : {}),
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 1,
+          },
           { provider: providerToTest, apiKey: body.apiKey }
         );
       } catch (err) {

@@ -54,7 +54,7 @@ export interface LLMResponse {
 
 // ─── Default models per provider (kept current as of April 2026) ───
 const DEFAULT_MODELS: Record<Provider, string> = {
-  anthropic: 'claude-sonnet-4-20250514',
+  anthropic: 'claude-3-5-haiku-20241022',
   openai: 'gpt-4o',
   google: 'gemini-2.0-flash',
 };
@@ -262,6 +262,9 @@ interface ModelPricing { inputPerM: number; outputPerM: number; }
 const PRICING: Record<string, ModelPricing> = {
   // Anthropic
   'claude-sonnet-4-20250514':     { inputPerM: 3.00,  outputPerM: 15.00 },
+  'claude-3-7-sonnet-20250219':   { inputPerM: 3.00,  outputPerM: 15.00 },
+  'claude-3-5-haiku-20241022':    { inputPerM: 0.80,  outputPerM: 4.00 },
+  'claude-3-5-haiku-latest':      { inputPerM: 0.80,  outputPerM: 4.00 },
   'claude-opus-4-7':              { inputPerM: 15.00, outputPerM: 75.00 },
   'claude-opus-4-6':              { inputPerM: 15.00, outputPerM: 75.00 },
   'claude-sonnet-4-6':            { inputPerM: 3.00,  outputPerM: 15.00 },
