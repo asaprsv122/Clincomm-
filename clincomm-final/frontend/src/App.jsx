@@ -217,7 +217,12 @@ const STRINGS = {
   expert_tab_exp: { en: 'Expert version', zh: '專家版本' },
   expert_note: { en: 'What the expert does differently', zh: '專家的關鍵差異' },
   expert_failed: { en: 'Expert demonstration unavailable for this session.', zh: '此場次無法生成專家示範' },
-  arousal_timeline: { en: 'Patient arousal timeline', zh: '病人激活狀態時間軸' },
+  arousal_timeline: { en: 'Patient response intensity', zh: '病人反應強度變化' },
+  arousal_timeline_sub: { en: 'Trend across patient replies. Lower means withdrawn or settled; higher means heightened distress.', zh: '依病人每次回覆呈現變化。低代表退縮或穩定，高代表焦慮、激動或危急。' },
+  arousal_axis_low: { en: 'Withdrawn', zh: '退縮' },
+  arousal_axis_mid: { en: 'Settled', zh: '穩定' },
+  arousal_axis_high: { en: 'Crisis', zh: '危急' },
+  arousal_reply_label: { en: 'Patient replies', zh: '病人回覆' },
   end_evaluate: { en: 'End & evaluate', zh: '結束並評分' },
   end_confirm: { en: 'End this session and send to AI supervisor for evaluation?', zh: '結束本場練習並送交 AI 督導評分?' },
   end_short: { en: 'The session is quite short. End anyway?', zh: '對話還很短,確定要結束嗎?' },
@@ -5256,16 +5261,12 @@ function RecordDetail({ t, record, onBack, onRetry, onRetrySave }) {
           )}
 
           {arousalTimeline.some(x => x.arousal != null) && (
-            <div className="card-soft" style={{ padding: 16, marginBottom: 24 }}>
-              <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10 }}>
-                <div className="caption" style={{ fontSize: 12, fontWeight: 600, color: T.ink, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('arousal_timeline')}</div>
-                <div className="caption" style={{ fontSize: 11, color: T.inkMuted, display: 'flex', gap: 10 }}>
-                  <span>low</span>
-                  <div style={{ width: 80, height: 6, background: 'linear-gradient(90deg, #4a6b8b, #c62828)', borderRadius: 3 }} />
-                  <span>acute</span>
-                </div>
+            <div className="card-soft" style={{ padding: 18, marginBottom: 24 }}>
+              <div style={{ marginBottom: 12 }}>
+                <div className="caption" style={{ fontSize: 12, fontWeight: 700, color: T.ink, textTransform: 'uppercase', letterSpacing: 0 }}>{t('arousal_timeline')}</div>
+                <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45, marginTop: 4 }}>{t('arousal_timeline_sub')}</div>
               </div>
-              <ArousalTimeline data={arousalTimeline} />
+              <ArousalTimeline data={arousalTimeline} t={t} />
             </div>
           )}
 
@@ -5379,18 +5380,63 @@ function RecordDetail({ t, record, onBack, onRetry, onRetrySave }) {
   );
 }
 
-function ArousalTimeline({ data }) {
+function arousalColor(value) {
+  if (value >= 80) return T.red;
+  if (value >= 60) return T.amber;
+  if (value >= 35) return T.blue;
+  return '#4a6b8b';
+}
+
+function ArousalTimeline({ data, t }) {
+  const points = data.filter(d => d.role === 'patient' && d.arousal != null);
+  if (!points.length) return null;
+
+  const width = 640;
+  const height = 188;
+  const pad = { top: 14, right: 18, bottom: 36, left: 64 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+  const xFor = (i) => pad.left + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
+  const yFor = (value) => pad.top + ((100 - value) / 100) * plotH;
+  const coords = points.map((d, i) => ({
+    ...d,
+    x: xFor(i),
+    y: yFor(d.arousal),
+    color: arousalColor(d.arousal),
+  }));
+  const path = coords.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const bands = [
+    { value: 100, label: t('arousal_axis_high') },
+    { value: 50, label: t('arousal_axis_mid') },
+    { value: 0, label: t('arousal_axis_low') },
+  ];
+
   return (
-    <div style={{ display: 'flex', gap: 2, alignItems: 'flex-end', height: 44 }}>
-      {data.map((d, i) => {
-        if (d.arousal == null) return <div key={i} style={{ flex: 1, height: 8, background: 'rgba(0,0,0,0.06)', borderRadius: 2, alignSelf: 'center' }} />;
-        const p = d.arousal / 100;
-        const r = Math.round(74 + p * 124); const g = Math.round(107 + p * -67); const b = Math.round(139 + p * -99);
-        const color = `rgb(${r}, ${g}, ${b})`;
-        const h = 8 + d.arousal * 0.36;
-        return <div key={i} title={`Turn ${i}: arousal ${d.arousal}`}
-          style={{ flex: 1, minWidth: 4, height: h, background: color, borderRadius: 2, transition: 'height 300ms' }} />;
-      })}
+    <div style={{ width: '100%', overflowX: 'auto' }}>
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t('arousal_timeline')} style={{ width: '100%', minWidth: 520, display: 'block' }}>
+        <rect x={pad.left} y={pad.top} width={plotW} height={plotH} rx="8" fill="rgba(0,0,0,0.025)" />
+        {bands.map((b) => {
+          const y = yFor(b.value);
+          return (
+            <g key={b.value}>
+              <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="rgba(0,0,0,0.08)" strokeDasharray={b.value === 50 ? '4 5' : undefined} />
+              <text x={pad.left - 10} y={y + 4} textAnchor="end" fontSize="11" fill={T.inkMuted}>{b.label}</text>
+              <text x={width - pad.right + 6} y={y + 4} fontSize="10" fill={T.inkFaint}>{b.value}</text>
+            </g>
+          );
+        })}
+        <path d={path} fill="none" stroke={T.blue} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+        {coords.map((p, i) => (
+          <g key={`${p.idx}-${i}`}>
+            <title>{`${t('arousal_reply_label')} ${i + 1}: ${p.arousal}`}</title>
+            <circle cx={p.x} cy={p.y} r="5.5" fill={p.color} stroke={T.white} strokeWidth="2" />
+          </g>
+        ))}
+        <text x={pad.left} y={height - 10} fontSize="11" fill={T.inkMuted}>{t('arousal_reply_label')}</text>
+        <text x={width - pad.right} y={height - 10} textAnchor="end" fontSize="11" fill={T.inkFaint}>
+          {coords.length} {t('arousal_reply_label')}
+        </text>
+      </svg>
     </div>
   );
 }
