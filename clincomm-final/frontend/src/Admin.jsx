@@ -341,7 +341,7 @@ export default function Admin() {
                    isDesktop={bp.isDesktop} onLogout={logout} t={t} locale={locale} setLocale={setLocale} />
         )}
         <main style={{ flex: 1, minWidth: 0, height: '100vh', overflowY: 'auto' }}>
-          {view === 'overview' ? <Overview institution={institution} t={t} />
+          {view === 'overview' ? <Overview institution={institution} t={t} locale={locale} />
             : view === 'users' ? <UsersView t={t} />
             : view === 'cohorts' ? <CohortsView t={t} />
             : view === 'lti' ? <LtiView t={t} />
@@ -464,7 +464,7 @@ function Sidebar({ view, setView, user, institution, onClose, isDesktop, onLogou
 // ─────────────────────────────────────────────────────────────
 // Overview page
 // ─────────────────────────────────────────────────────────────
-function Overview({ institution, t }) {
+function Overview({ institution, t, locale }) {
   const [readiness, setReadiness] = useState(null);
   const [readinessError, setReadinessError] = useState(null);
   const [readinessLoading, setReadinessLoading] = useState(true);
@@ -501,7 +501,7 @@ function Overview({ institution, t }) {
         </div>
 
         <ReadinessCard readiness={readiness} loading={readinessLoading} error={readinessError}
-          onReload={loadReadiness} t={t} />
+          onReload={loadReadiness} t={t} locale={locale} />
 
         <div style={{ marginTop: 32, padding: 24, background: T.gray, borderRadius: 12 }}>
           <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 10 }}>{t('quick_actions')}</div>
@@ -517,11 +517,147 @@ function Overview({ institution, t }) {
 }
 
 
-function ReadinessCard({ readiness, loading, error, onReload, t }) {
+const READINESS_ZH_LABELS = {
+  'server-evaluation': '後端簽章評分',
+  'ai-provider': '學校 AI 服務',
+  'active-admin': '啟用中的管理員帳號',
+  'educator-account': '教師帳號',
+  'student-roster': '學生名冊',
+  'cohort-setup': '班群設定',
+  lti: 'LTI 平台',
+  'scenario-catalog': '情境與評分規準目錄',
+  'privacy-requests': '學生資料請求流程',
+  retention: '資料保存政策',
+  migrations: '資料庫遷移',
+  'shared-rate-limit-store': '共享流量限制儲存',
+  'node-env': '執行模式',
+};
+
+function firstNumber(text, fallback = 0) {
+  const match = String(text || '').match(/\d+/);
+  return match ? Number(match[0]) : fallback;
+}
+
+function aiReadinessDetailZh(detail) {
+  const text = String(detail || '');
+  const provider = text.match(/^(.+?) configured/)?.[1]?.trim();
+  const model = text.match(/model\s+([^·繚]+)/)?.[1]?.trim();
+  const budget = text.match(/(\$[\d,.]+\s*\/\s*\$[\d,.]+)/)?.[1]?.trim();
+  const parts = [
+    provider ? `${provider} 已設定` : 'AI 服務已設定',
+    model ? `模型 ${model}` : null,
+    budget ? `本月用量 ${budget}` : text.includes('no monthly cap') ? '未設定每月上限' : null,
+  ].filter(Boolean);
+  return `${parts.join(' · ')}。`;
+}
+
+function readinessDetailZh(check, readiness) {
+  const detail = check.detail || '';
+  const counts = readiness?.counts || {};
+  switch (check.id) {
+    case 'server-evaluation':
+      return check.status === 'pass'
+        ? '練習分數需要後端核發的評分權杖。'
+        : '練習分數目前可在沒有後端評分權杖時被接受。';
+    case 'ai-provider':
+      return check.status === 'fail' ? '尚未設定學校 AI provider 或 API key。' : aiReadinessDetailZh(detail);
+    case 'active-admin':
+      return `${counts.admins ?? firstNumber(detail)} 個啟用中的管理員帳號。`;
+    case 'educator-account':
+      return `${counts.educators ?? firstNumber(detail)} 個啟用中的教師帳號。`;
+    case 'student-roster':
+      return `${counts.students ?? firstNumber(detail)} 個啟用中的學生帳號。`;
+    case 'cohort-setup':
+      return `${counts.cohorts ?? firstNumber(detail)} 個啟用中的班群。`;
+    case 'lti':
+      return `${counts.ltiPlatforms ?? firstNumber(detail)} 筆 LTI 平台註冊。`;
+    case 'scenario-catalog': {
+      const match = detail.match(/(\d+)\s+scenario.*catalog\s+([^·繚]+)\s*[·繚]\s*rubric\s+(.+?)\./);
+      const scenarioCount = match?.[1] || counts.scenarios || firstNumber(detail);
+      const catalog = match?.[2]?.trim();
+      const rubric = match?.[3]?.trim();
+      return catalog && rubric
+        ? `${scenarioCount} 個情境 · 目錄 ${catalog} · 評分規準 ${rubric}。`
+        : `${scenarioCount} 個情境已載入。`;
+    }
+    case 'privacy-requests':
+      return firstNumber(detail) > 0
+        ? `${firstNumber(detail)} 筆開啟中的匯出/刪除申請。`
+        : '匯出/刪除申請流程已啟用。';
+    case 'retention': {
+      const sessions = detail.match(/Sessions:\s*(\d+)/)?.[1] || '?';
+      const exportsDays = detail.match(/exports:\s*(\d+)/)?.[1] || '?';
+      const dryRun = /default:\s*on/.test(detail) ? '開啟' : '關閉';
+      return `練習紀錄：${sessions} 天 · 匯出檔：${exportsDays} 天 · 清除 dry-run 預設：${dryRun}。`;
+    }
+    case 'migrations':
+      return detail.startsWith('Could not')
+        ? '無法讀取 _prisma_migrations。'
+        : `找到 ${firstNumber(detail)} 筆 migration 紀錄。`;
+    case 'shared-rate-limit-store': {
+      if (detail.includes('in-process')) return '目前只使用單一服務內的流量限制。';
+      const kind = detail.match(/Using\s+(.+?)\s+shared store/)?.[1] || 'Redis';
+      const error = detail.match(/unhealthy:\s*(.+)$/)?.[1];
+      return error ? `使用 ${kind} 共享儲存 · 連線異常：${error}` : `使用 ${kind} 共享儲存 · 連線正常。`;
+    }
+    case 'node-env':
+      return detail.replace('NODE_ENV=', 'NODE_ENV=');
+    default:
+      return detail;
+  }
+}
+
+function readinessActionZh(check) {
+  const action = check.action || '';
+  switch (check.id) {
+    case 'server-evaluation':
+      return '正式試用前請設定 EVALUATION_REQUIRE_SIGNED=true。';
+    case 'ai-provider':
+      return check.status === 'warn' ? '學生開始前請提高或重設每月預算。' : '請到 AI Provider 設定學校 API key。';
+    case 'active-admin':
+      return '請至少建立一個機構管理員帳號。';
+    case 'educator-account':
+      return '匯入學生前，先建立授課教師帳號。';
+    case 'student-roster':
+      return '上線前先匯入一小批試用學生名冊。';
+    case 'cohort-setup':
+      return '請至少建立一個班群並指派學生。';
+    case 'lti':
+      return '如果試用會從 Canvas/Moodle/Blackboard 啟動，請先註冊 LMS。';
+    case 'scenario-catalog':
+      return '指派練習前，請先建立正式情境目錄。';
+    case 'privacy-requests':
+      return '試用檢查點前請處理開啟中的資料請求。';
+    case 'retention':
+      return '試用設定期間建議預設使用 dry-run。';
+    case 'migrations':
+      return '邀請班群前請執行 prisma migrate deploy。';
+    case 'shared-rate-limit-store':
+      return action.startsWith('Fix Redis')
+        ? '多實例試用前請修正 Redis 連線。'
+        : '設定 REDIS_URL，可在多實例或高流量試用時共用流量限制。';
+    case 'node-env':
+      return '面向學校的試用環境請使用 NODE_ENV=production。';
+    default:
+      return action;
+  }
+}
+
+function localizeReadinessCheck(check, readiness, locale) {
+  if (locale !== 'zh') return check;
+  return {
+    ...check,
+    label: READINESS_ZH_LABELS[check.id] || check.label,
+    detail: readinessDetailZh(check, readiness),
+    action: check.action ? readinessActionZh(check) : undefined,
+  };
+}
+
+function ReadinessCard({ readiness, loading, error, onReload, t, locale }) {
   const summary = readiness?.summary;
   const counts = readiness?.counts || {};
   const blocking = summary?.fail > 0;
-  const checks = readiness?.checks || [];
+  const checks = (readiness?.checks || []).map((c) => localizeReadinessCheck(c, readiness, locale));
   const topIssues = checks.filter(c => c.status === 'fail' || c.status === 'warn').slice(0, 4);
 
   return (
