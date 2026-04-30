@@ -71,10 +71,20 @@ const STRINGS = {
   th_name: { en: 'Name', zh: '姓名' },
   th_email: { en: 'Email', zh: '電子郵件' },
   th_role: { en: 'Role', zh: '角色' },
+  th_status: { en: 'Status', zh: '狀態' },
   th_student_num: { en: 'Student #', zh: '學號' },
   th_sessions: { en: 'Sessions', zh: '練習次數' },
   th_lti: { en: 'LTI', zh: 'LTI' },
   no_users_match: { en: 'No users match.', zh: '沒有符合條件的使用者。' },
+  user_active: { en: 'Active', zh: '啟用中' },
+  user_inactive: { en: 'Inactive', zh: '已停用' },
+  deactivate_user: { en: 'Deactivate', zh: '停用' },
+  reactivate_user: { en: 'Reactivate', zh: '啟用' },
+  deactivate_user_confirm: { en: (name) => `Deactivate ${name}? They will not be able to sign in, but their records will remain.`, zh: (name) => `確定停用 ${name}？此使用者將無法登入，但既有紀錄會保留。` },
+  reactivate_user_confirm: { en: (name) => `Reactivate ${name}?`, zh: (name) => `確定重新啟用 ${name}？` },
+  user_deactivated: { en: (name) => `Deactivated ${name}.`, zh: (name) => `已停用 ${name}。` },
+  user_reactivated: { en: (name) => `Reactivated ${name}.`, zh: (name) => `已啟用 ${name}。` },
+  user_actions: { en: 'Actions', zh: '操作' },
 
   // Cohorts view
   cohorts_title: { en: 'Cohorts.', zh: '班群。' },
@@ -1163,19 +1173,43 @@ function UsersView({ t }) {
   const [roleFilter, setRoleFilter] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [busyUserId, setBusyUserId] = useState(null);
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams();
       if (q) params.set('q', q);
       if (roleFilter) params.set('role', roleFilter);
       const data = await api.get(`/api/admin/users?${params.toString()}`);
       setUsers(data.users || []);
+    } catch (e) {
+      setError(e.message);
     } finally { setLoading(false); }
   }, [q, roleFilter]);
 
   useEffect(() => { load(); }, [load]);
+
+  async function setUserActive(user, isActive) {
+    const label = user.displayName || user.email;
+    const ok = window.confirm(t(isActive ? 'reactivate_user_confirm' : 'deactivate_user_confirm', label));
+    if (!ok) return;
+    setBusyUserId(user.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.patch(`/api/admin/users/${user.id}`, { isActive });
+      setMessage(t(isActive ? 'user_reactivated' : 'user_deactivated', label));
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusyUserId(null);
+    }
+  }
 
   return (
     <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
@@ -1210,27 +1244,40 @@ function UsersView({ t }) {
           </select>
         </div>
 
+        {message && (
+          <div style={{ background: T.greenTint, color: T.green, padding: '10px 14px', borderRadius: 8, fontSize: 13, marginBottom: 14 }}>
+            {message}
+          </div>
+        )}
+        {error && <div style={{ marginBottom: 14 }}><ErrorBar message={error} /></div>}
+
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 640 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 820 }}>
               <thead>
                 <tr style={{ background: T.gray }}>
-                  <Th>{t('th_name')}</Th><Th>{t('th_email')}</Th><Th>{t('th_role')}</Th><Th>{t('th_student_num')}</Th><Th>{t('th_sessions')}</Th><Th>{t('th_lti')}</Th>
+                  <Th>{t('th_name')}</Th><Th>{t('th_email')}</Th><Th>{t('th_role')}</Th><Th>{t('th_status')}</Th><Th>{t('th_student_num')}</Th><Th>{t('th_sessions')}</Th><Th>{t('th_lti')}</Th><Th>{t('user_actions')}</Th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
+                  <tr><td colSpan={8} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
                 ) : users.length === 0 ? (
-                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_users_match')}</td></tr>
+                  <tr><td colSpan={8} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_users_match')}</td></tr>
                 ) : users.map((u) => (
-                  <tr key={u.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+                  <tr key={u.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)', opacity: u.isActive ? 1 : 0.58 }}>
                     <Td><strong style={{ color: T.ink }}>{u.displayName}</strong></Td>
                     <Td color={T.inkMuted}>{u.email}</Td>
                     <Td><RoleBadge role={u.role} /></Td>
+                    <Td><StatusBadge active={u.isActive} t={t} /></Td>
                     <Td color={T.inkMuted}>{u.studentNumber || '—'}</Td>
                     <Td>{u._count?.sessions ?? 0}</Td>
                     <Td>{u.ltiPlatformId ? <CheckCircle2 size={14} color={T.green} /> : <span style={{ color: T.inkFaint }}>—</span>}</Td>
+                    <Td>
+                      <MiniAction danger={u.isActive} disabled={busyUserId === u.id} onClick={() => setUserActive(u, !u.isActive)}>
+                        {busyUserId === u.id ? t('working') : t(u.isActive ? 'deactivate_user' : 'reactivate_user')}
+                      </MiniAction>
+                    </Td>
                   </tr>
                 ))}
               </tbody>
@@ -1260,6 +1307,16 @@ function RoleBadge({ role }) {
                    background: style.bg, color: style.fg, borderRadius: 4,
                    textTransform: 'uppercase', letterSpacing: '0.04em' }}>
       {role}
+    </span>
+  );
+}
+function StatusBadge({ active, t }) {
+  return (
+    <span style={{ padding: '2px 8px', fontSize: 10, fontWeight: 600,
+                   background: active ? T.greenTint : T.gray,
+                   color: active ? T.green : T.inkMuted,
+                   borderRadius: 4, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+      {active ? t('user_active') : t('user_inactive')}
     </span>
   );
 }

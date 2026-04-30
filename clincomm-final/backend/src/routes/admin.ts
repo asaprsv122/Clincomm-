@@ -327,6 +327,12 @@ adminRouter.patch('/users/:id', requireRole('ADMIN'), async (req, res, next) => 
       where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
     });
     if (!user) throw new HttpError(404);
+    if (user.id === req.auth!.sub && body.isActive === false) {
+      throw new HttpError(400, 'You cannot deactivate your own admin account');
+    }
+    if (user.id === req.auth!.sub && body.role && body.role !== 'ADMIN') {
+      throw new HttpError(400, 'You cannot remove your own admin role');
+    }
     const updated = await prisma.user.update({
       where: { id: user.id },
       data,
