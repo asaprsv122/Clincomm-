@@ -72,10 +72,7 @@ if (typeof window !== 'undefined' && !window.storage) {
 
 const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1/messages';
 function shouldUsePagesProxy() {
-  return typeof window !== 'undefined' && (
-    window.location.hostname === 'clincomm.pages.dev'
-    || window.location.hostname.endsWith('.clincomm.pages.dev')
-  );
+  return typeof window !== 'undefined' && window.location.hostname === 'clincomm.pages.dev';
 }
 
 const DEFAULT_BACKEND_BASE = typeof window !== 'undefined'
