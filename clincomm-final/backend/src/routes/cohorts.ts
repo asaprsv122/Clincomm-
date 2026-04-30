@@ -43,17 +43,38 @@ cohortsRouter.get('/', requireAuth, async (req, res, next) => {
 const createCohortSchema = z.object({
   name: z.string().min(1),
   term: z.string().min(1),
+  educatorId: z.string().optional(),
 });
 cohortsRouter.post('/', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
   try {
     const auth = req.auth!;
     const body = createCohortSchema.parse(req.body);
+    let educatorId = auth.sub;
+
+    if (body.educatorId && auth.role !== 'ADMIN' && body.educatorId !== auth.sub) {
+      throw new HttpError(403, 'Only admins can assign another educator');
+    }
+
+    if (auth.role === 'ADMIN' && body.educatorId) {
+      const educator = await prisma.user.findFirst({
+        where: {
+          id: body.educatorId,
+          institutionId: auth.institutionId,
+          role: { in: ['EDUCATOR', 'ADMIN'] },
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      if (!educator) throw new HttpError(400, 'Educator not found');
+      educatorId = educator.id;
+    }
+
     const cohort = await prisma.cohort.create({
       data: {
         institutionId: auth.institutionId,
         name: body.name,
         term: body.term,
-        educatorId: auth.sub,
+        educatorId,
       },
     });
     await audit(req, 'cohort.create', { type: 'cohort', id: cohort.id });

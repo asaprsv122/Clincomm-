@@ -11,7 +11,7 @@ import {
   Home, Users, Link2, Shield, Menu, X as XIcon, Search, Plus, Upload,
   Download, Trash2, Copy, CheckCircle2, AlertTriangle, ArrowLeft,
   User as UserIcon, LogOut, Key, Server, Calendar, Brain, DollarSign, RefreshCw,
-  Languages, Activity,
+  Languages, Activity, GraduationCap, UserPlus,
 } from 'lucide-react';
 import { api, tokens } from './lib/apiClient.js';
 import { useAuth } from './lib/AuthContext.jsx';
@@ -35,6 +35,7 @@ const STRINGS = {
   admin_console: { en: 'Admin Console', zh: '管理主控台' },
   nav_overview: { en: 'Overview', zh: '總覽' },
   nav_users: { en: 'Users', zh: '使用者' },
+  nav_cohorts: { en: 'Cohorts', zh: '班群' },
   nav_lti: { en: 'LTI Platforms', zh: 'LTI 平台' },
   nav_llm: { en: 'AI Provider', zh: 'AI 供應商' },
   nav_audit: { en: 'Audit Log', zh: '稽核日誌' },
@@ -74,6 +75,27 @@ const STRINGS = {
   th_sessions: { en: 'Sessions', zh: '練習次數' },
   th_lti: { en: 'LTI', zh: 'LTI' },
   no_users_match: { en: 'No users match.', zh: '沒有符合條件的使用者。' },
+
+  // Cohorts view
+  cohorts_title: { en: 'Cohorts.', zh: '班群。' },
+  new_cohort: { en: 'New cohort', zh: '新增班群' },
+  cohort_name: { en: 'Cohort name', zh: '班群名稱' },
+  cohort_term: { en: 'Term', zh: '學期' },
+  cohort_educator: { en: 'Educator', zh: '負責教師' },
+  cohort_members: { en: 'Members', zh: '成員' },
+  cohort_assignments: { en: 'Assignments', zh: '作業' },
+  no_cohorts_match: { en: 'No cohorts yet.', zh: '尚未建立班群。' },
+  create_cohort: { en: 'Create cohort', zh: '建立班群' },
+  cohort_detail: { en: 'Cohort detail', zh: '班群詳情' },
+  add_members: { en: 'Add members', zh: '加入成員' },
+  add_members_hint: { en: 'Paste student emails or student numbers, separated by commas, spaces, or new lines.', zh: '貼上學生 email 或學號，可用逗號、空格或換行分隔。' },
+  identifiers: { en: 'Emails or student numbers', zh: 'Email 或學號' },
+  add_to_cohort: { en: 'Add to cohort', zh: '加入班群' },
+  no_members_yet: { en: 'No members yet.', zh: '尚無成員。' },
+  added_members: { en: (n) => `Added ${n} member(s).`, zh: (n) => `已加入 ${n} 位成員。` },
+  assign_to_me: { en: 'Assign to me', zh: '指派給自己' },
+  identifiers_required: { en: 'Enter at least one email or student number.', zh: '請至少輸入一個 email 或學號。' },
+  th_average: { en: 'Avg', zh: '平均' },
 
   // New user modal
   new_user_title: { en: 'New user', zh: '新增使用者' },
@@ -304,6 +326,7 @@ export default function Admin() {
         <main style={{ flex: 1, minWidth: 0, height: '100vh', overflowY: 'auto' }}>
           {view === 'overview' ? <Overview institution={institution} t={t} />
             : view === 'users' ? <UsersView t={t} />
+            : view === 'cohorts' ? <CohortsView t={t} />
             : view === 'lti' ? <LtiView t={t} />
             : view === 'llm' ? <LlmConfigView t={t} />
             : view === 'privacy' ? <PrivacyRequestsView t={t} />
@@ -322,6 +345,7 @@ function Sidebar({ view, setView, user, institution, onClose, isDesktop, onLogou
   const items = [
     { id: 'overview', icon: Home, label: t('nav_overview') },
     { id: 'users', icon: Users, label: t('nav_users') },
+    { id: 'cohorts', icon: GraduationCap, label: t('nav_cohorts') },
     { id: 'lti', icon: Link2, label: t('nav_lti') },
     { id: 'llm', icon: Brain, label: t('nav_llm') },
     { id: 'privacy', icon: Shield, label: t('nav_privacy') },
@@ -754,6 +778,275 @@ function PrivacyStatusBadge({ status }) {
 }
 function MiniAction({ children, onClick, disabled, danger }) {
   return <button onClick={onClick} disabled={disabled} style={{ padding: '5px 9px', borderRadius: 999, border: 'none', background: danger ? T.redTint : T.gray, color: danger ? T.red : T.blueLink, fontSize: 11, fontWeight: 600, cursor: disabled ? 'wait' : 'pointer' }}>{children}</button>;
+}
+
+// ─────────────────────────────────────────────────────────────
+// Cohorts page — list, create, and add members
+// ─────────────────────────────────────────────────────────────
+function CohortsView({ t }) {
+  const [cohorts, setCohorts] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [showNew, setShowNew] = useState(false);
+  const [selected, setSelected] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.get('/api/cohorts');
+      setCohorts(data.cohorts || []);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+          <h1 className="display" style={{ fontSize: 32, margin: 0 }}>{t('cohorts_title')}</h1>
+          <button className="pill pill-primary" onClick={() => setShowNew(true)}
+            style={{ padding: '8px 16px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Plus size={13} /> {t('new_cohort')}
+          </button>
+        </div>
+
+        {error && <ErrorBar message={error} />}
+
+        <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: error ? 16 : 0 }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
+              <thead>
+                <tr style={{ background: T.gray }}>
+                  <Th>{t('cohort_name')}</Th>
+                  <Th>{t('cohort_term')}</Th>
+                  <Th>{t('cohort_educator')}</Th>
+                  <Th>{t('cohort_members')}</Th>
+                  <Th>{t('cohort_assignments')}</Th>
+                  <Th>{t('cohort_detail')}</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
+                ) : cohorts.length === 0 ? (
+                  <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_cohorts_match')}</td></tr>
+                ) : cohorts.map((c) => (
+                  <tr key={c.id} className="row-hover" onClick={() => setSelected(c)}
+                    style={{ borderTop: '1px solid rgba(0,0,0,0.05)', cursor: 'pointer' }}>
+                    <Td><strong style={{ color: T.ink }}>{c.name}</strong></Td>
+                    <Td color={T.inkMuted}>{c.term}</Td>
+                    <Td color={T.inkMuted}>{c.educator?.displayName || '—'}</Td>
+                    <Td>{c._count?.members ?? 0}</Td>
+                    <Td>{c._count?.assignments ?? 0}</Td>
+                    <Td>
+                      <MiniAction onClick={(e) => { e.stopPropagation(); setSelected(c); }}>
+                        {t('cohort_detail')}
+                      </MiniAction>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {showNew && <NewCohortModal onClose={() => setShowNew(false)} onCreated={() => { setShowNew(false); load(); }} t={t} />}
+        {selected && <CohortDetailModal cohortId={selected.id} onClose={() => setSelected(null)} onChanged={load} t={t} />}
+      </div>
+    </div>
+  );
+}
+
+function NewCohortModal({ onClose, onCreated, t }) {
+  const [form, setForm] = useState({ name: '', term: String(new Date().getFullYear()), educatorId: '' });
+  const [educators, setEducators] = useState([]);
+  const [loadingEducators, setLoadingEducators] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingEducators(true);
+    api.get('/api/admin/users?role=EDUCATOR&limit=200')
+      .then((data) => {
+        if (alive) setEducators((data.users || []).filter((u) => u.isActive !== false));
+      })
+      .catch(() => {
+        if (alive) setEducators([]);
+      })
+      .finally(() => {
+        if (alive) setLoadingEducators(false);
+      });
+    return () => { alive = false; };
+  }, []);
+
+  async function submit() {
+    setError(null);
+    setSubmitting(true);
+    try {
+      const body = {
+        name: form.name.trim(),
+        term: form.term.trim(),
+        ...(form.educatorId ? { educatorId: form.educatorId } : {}),
+      };
+      await api.post('/api/cohorts', body);
+      onCreated();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const educatorOptions = [
+    ['', loadingEducators ? t('loading') : t('assign_to_me')],
+    ...educators.map((u) => [u.id, `${u.displayName}${u.email ? ` (${u.email})` : ''}`]),
+  ];
+
+  return (
+    <Modal title={t('new_cohort')} onClose={onClose}>
+      <TextField label={t('cohort_name')} value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+      <TextField label={t('cohort_term')} value={form.term} onChange={(v) => setForm({ ...form, term: v })} />
+      <SelectField label={t('cohort_educator')} value={form.educatorId} onChange={(v) => setForm({ ...form, educatorId: v })}
+        options={educatorOptions} />
+      {error && <ErrorBar message={error} />}
+      <ModalActions onCancel={onClose} onSubmit={submit} submitting={submitting} submitLabel={t('create_cohort')}
+        disabled={!form.name.trim() || !form.term.trim()} t={t} />
+    </Modal>
+  );
+}
+
+function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [identifiers, setIdentifiers] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await api.get(`/api/cohorts/${cohortId}`);
+      setDetail(data);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [cohortId]);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function submit() {
+    const values = identifiers.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+    setMessage(null);
+    setError(null);
+    if (!values.length) {
+      setError(t('identifiers_required'));
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.post(`/api/cohorts/${cohortId}/members`, { identifiers: values });
+      setMessage(t('added_members', res.added || 0));
+      setIdentifiers('');
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const cohort = detail?.cohort;
+  const members = detail?.members || [];
+  const assignments = cohort?.assignments || [];
+
+  return (
+    <Modal title={cohort?.name || t('cohort_detail')} onClose={onClose} wide>
+      {loading && !detail ? (
+        <LoadingState t={t} />
+      ) : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 18 }}>
+            <MetricTile label={t('cohort_term')} value={cohort?.term || '—'} />
+            <MetricTile label={t('cohort_educator')} value={cohort?.educator?.displayName || '—'} />
+            <MetricTile label={t('cohort_members')} value={members.length} />
+            <MetricTile label={t('cohort_assignments')} value={assignments.length} />
+          </div>
+
+          <FormSection title={t('cohort_members')} first>
+            <div style={{ overflowX: 'auto', border: `1px solid ${T.grayDark}`, borderRadius: 10 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}>
+                <thead>
+                  <tr style={{ background: T.gray }}>
+                    <Th>{t('th_name')}</Th>
+                    <Th>{t('th_email')}</Th>
+                    <Th>{t('th_student_num')}</Th>
+                    <Th>{t('th_sessions')}</Th>
+                    <Th>{t('th_average')}</Th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {members.length === 0 ? (
+                    <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_members_yet')}</td></tr>
+                  ) : members.map((m) => (
+                    <tr key={m.id} style={{ borderTop: '1px solid rgba(0,0,0,0.05)' }}>
+                      <Td><strong style={{ color: T.ink }}>{m.displayName}</strong></Td>
+                      <Td color={T.inkMuted}>{m.email}</Td>
+                      <Td color={T.inkMuted}>{m.studentNumber || '—'}</Td>
+                      <Td>{m.stats?.sessions ?? 0}</Td>
+                      <Td>{m.stats?.sessions ? m.stats.avg : '—'}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </FormSection>
+
+          <FormSection title={t('add_members')}>
+            <InfoCallout>{t('add_members_hint')}</InfoCallout>
+            <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <UserPlus size={13} /> {t('identifiers')}
+            </div>
+            <textarea value={identifiers} onChange={(e) => setIdentifiers(e.target.value)} rows={5}
+              style={{ width: '100%', padding: 12, fontFamily: 'Consolas, monospace', fontSize: 12,
+                       background: T.gray, border: 'none', borderRadius: 8, outline: 'none', resize: 'vertical' }} />
+            {message && (
+              <div style={{ background: T.greenTint, color: T.green, padding: '10px 14px', borderRadius: 8, fontSize: 13, marginTop: 10 }}>
+                {message}
+              </div>
+            )}
+            {error && <ErrorBar message={error} />}
+            <ModalActions onSubmit={submit} submitting={submitting} submitLabel={t('add_to_cohort')}
+              disabled={!identifiers.trim()} t={t} />
+          </FormSection>
+        </>
+      )}
+    </Modal>
+  );
+}
+
+function MetricTile({ label, value }) {
+  return (
+    <div style={{ background: T.gray, borderRadius: 10, padding: '10px 12px', minWidth: 0 }}>
+      <div style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 600, marginBottom: 4 }}>
+        {label}
+      </div>
+      <div style={{ fontSize: 15, color: T.ink, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {value}
+      </div>
+    </div>
+  );
 }
 
 // ─────────────────────────────────────────────────────────────
