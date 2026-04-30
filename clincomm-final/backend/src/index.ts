@@ -148,6 +148,12 @@ async function maybeResetMonthlyUsage(institution: any): Promise<any> {
   return institution;
 }
 
+function isModelNotFoundError(err: unknown): boolean {
+  if (!(err instanceof LLMError)) return false;
+  const msg = err.message.toLowerCase();
+  return msg.includes('not_found_error') || msg.includes('model:') || msg.includes('model_not_found');
+}
+
 async function handleLlmProxy(req: express.Request, res: express.Response): Promise<void> {
   try {
     const auth = (req as any).auth;
@@ -245,13 +251,28 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
       }
     }
 
-    // Run upstream with concurrency limit
-    const response = await llmSemaphore.run(() =>
-      callLLM(
-        { model: modelToUse, max_tokens, system: augmentedSystem, messages, temperature },
-        { provider, apiKey }
-      )
-    );
+    // Run upstream with concurrency limit. If an admin-configured model name is
+    // stale or unavailable, retry once with the provider default instead of
+    // blocking all student conversations.
+    let usedProvider = provider;
+    let response = await llmSemaphore.run(async () => {
+      try {
+        return await callLLM(
+          { model: modelToUse, max_tokens, system: augmentedSystem, messages, temperature },
+          { provider, apiKey }
+        );
+      } catch (err) {
+        if (modelToUse && isModelNotFoundError(err)) {
+          usedProvider = inst.llmProvider as Provider;
+          logger.warn({ model: modelToUse, provider }, 'Configured LLM model unavailable; retrying with provider default');
+          return callLLM(
+            { max_tokens, system: augmentedSystem, messages, temperature },
+            { provider: usedProvider, apiKey }
+          );
+        }
+        throw err;
+      }
+    });
 
     // Track cost before responding so budget headers and admin UI are consistent.
     // Retry on transient failures — a dropped cost update means a free LLM call
@@ -288,6 +309,9 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
     if (inst.llmMonthlyBudgetUsd != null) {
       res.setHeader('X-LLM-Budget-USD', inst.llmMonthlyBudgetUsd.toFixed(2));
       res.setHeader('X-LLM-Usage-USD',  (inst.llmMonthlyUsageUsd + cost).toFixed(4));
+    }
+    if (usedProvider !== provider || (modelToUse && response.model !== modelToUse)) {
+      res.setHeader('X-LLM-Model-Used', response.model);
     }
     res.json({
       ...response,

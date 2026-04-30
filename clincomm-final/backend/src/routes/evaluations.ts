@@ -75,6 +75,12 @@ function languageForLocale(locale: 'en' | 'zh'): string {
   return locale === 'zh' ? 'Traditional Chinese' : 'English';
 }
 
+function isModelNotFoundError(err: unknown): boolean {
+  if (!(err instanceof LLMError)) return false;
+  const msg = err.message.toLowerCase();
+  return msg.includes('not_found_error') || msg.includes('model:') || msg.includes('model_not_found');
+}
+
 function supervisorRoleFor(specialty: string): string {
   switch (specialty) {
     case 'emergency': return 'senior emergency medicine attending';
@@ -158,13 +164,29 @@ Schema:
 
 Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement, 4-6 adequate, 7-8 good, 9-10 excellent.`;
 
-    const response = await callLLM({
-      model,
-      max_tokens: 1200,
-      temperature: 0.2,
-      system,
-      messages: [{ role: 'user', content: `Transcript:\n${transcriptForPrompt(body.transcript)}` }],
-    }, { provider, apiKey });
+    let usedProvider = provider;
+    let response;
+    try {
+      response = await callLLM({
+        model,
+        max_tokens: 1200,
+        temperature: 0.2,
+        system,
+        messages: [{ role: 'user', content: `Transcript:\n${transcriptForPrompt(body.transcript)}` }],
+      }, { provider, apiKey });
+    } catch (err) {
+      if (model && isModelNotFoundError(err)) {
+        usedProvider = inst.llmProvider as Provider;
+        response = await callLLM({
+          max_tokens: 1200,
+          temperature: 0.2,
+          system,
+          messages: [{ role: 'user', content: `Transcript:\n${transcriptForPrompt(body.transcript)}` }],
+        }, { provider: usedProvider, apiKey });
+      } else {
+        throw err;
+      }
+    }
 
     const raw = response.content.map((c) => c.text || '').join('').trim();
     const evaluation = coerceEvaluation(extractJson(raw));
@@ -184,14 +206,14 @@ Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement,
       transcriptHash: transcriptHash(body.transcript),
       evaluation,
       model: response.model,
-      provider,
+      provider: usedProvider,
       evaluatedAt: new Date().toISOString(),
     });
 
     await audit(req, 'evaluation.create', {
       type: 'scenario',
       id: scenario.id,
-      metadata: { model: response.model, provider, costUsd: cost, transcriptHash: transcriptHash(body.transcript), scenarioVersion: scenario.version, rubricVersion: scenario.rubricVersion, evaluationVersion: DEFAULT_EVALUATION_VERSION, locale: body.locale },
+      metadata: { model: response.model, provider: usedProvider, costUsd: cost, transcriptHash: transcriptHash(body.transcript), scenarioVersion: scenario.version, rubricVersion: scenario.rubricVersion, evaluationVersion: DEFAULT_EVALUATION_VERSION, locale: body.locale },
     });
 
     res.json({ evaluation, evaluationToken, model: response.model });

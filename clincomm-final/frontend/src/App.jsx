@@ -5740,7 +5740,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
         if (cancelled) return;
         console.warn('[patient-reply] opening failed:', err);
         setWaiting(false);
-        setReplyError({ phase: 'opening' });
+        setReplyError({ phase: 'opening', message: err?.message || String(err || 'AI reply failed') });
         setOpened(true);
       }
     })();
@@ -5777,7 +5777,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     } catch (err) {
       console.warn('[patient-reply] turn failed:', err);
       setWaiting(false);
-      setReplyError({ phase: 'turn' });
+      setReplyError({ phase: 'turn', message: err?.message || String(err || 'AI reply failed') });
     }
   };
 
@@ -5807,7 +5807,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     } catch (err) {
       console.warn('[patient-reply] retry failed:', err);
       setWaiting(false);
-      setReplyError({ phase: isOpening ? 'opening' : 'turn' });
+      setReplyError({ phase: isOpening ? 'opening' : 'turn', message: err?.message || String(err || 'AI reply failed') });
     }
   };
 
@@ -6018,6 +6018,13 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div className="caption" style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 3 }}>{t('ai_reply_failed_t')}</div>
                     <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45 }}>{t('ai_reply_failed_s')}</div>
+                    {replyError.message && (
+                      <div style={{ marginTop: 8, padding: 9, borderRadius: 8, background: 'rgba(255,255,255,0.58)',
+                                    color: T.inkSoft, fontSize: 11, lineHeight: 1.45, wordBreak: 'break-word' }}>
+                        <div className="caption" style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, marginBottom: 3 }}>{t('eval_failed_detail')}</div>
+                        {replyError.message}
+                      </div>
+                    )}
                     <button type="button" onClick={retryPatientReply} className="pill pill-primary focus-ring"
                       style={{ marginTop: 10, padding: '7px 14px', border: 'none', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
                       {t('retry_ai_reply')}
