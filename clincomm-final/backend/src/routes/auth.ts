@@ -23,6 +23,15 @@ const loginSchema = z.object({
   institutionShortCode: z.string().optional(),  // optional for single-tenant dev
 });
 
+const profileSchema = z.object({
+  displayName: z.string().trim().min(1).max(120),
+  email: z.string().trim().email().max(320),
+  phoneNumber: z.preprocess(
+    (value) => typeof value === 'string' ? value.trim() || null : value,
+    z.string().max(40).nullable().optional(),
+  ),
+});
+
 function authIpKey(req: any): string {
   const fwd = req.headers['x-forwarded-for'];
   const ip = Array.isArray(fwd) ? fwd[0] : (typeof fwd === 'string' ? fwd.split(',')[0].trim() : req.ip);
@@ -73,6 +82,7 @@ authRouter.post('/login', loginLimiter, async (req, res, next) => {
         id: user.id,
         email: user.email,
         displayName: user.displayName,
+        phoneNumber: user.phoneNumber,
         role: user.role,
         institutionId: user.institutionId,
         studentNumber: user.studentNumber,
@@ -152,9 +162,73 @@ authRouter.get('/me', requireAuth, async (req, res, next) => {
       id: user.id,
       email: user.email,
       displayName: user.displayName,
+      phoneNumber: user.phoneNumber,
       role: user.role,
       studentNumber: user.studentNumber,
       institution: user.institution,
+    });
+  } catch (err) { next(err); }
+});
+
+authRouter.patch('/me', requireAuth, async (req, res, next) => {
+  try {
+    const body = profileSchema.parse(req.body || {});
+    const current = await prisma.user.findFirst({
+      where: { id: req.auth!.sub, institutionId: req.auth!.institutionId },
+      include: {
+        institution: { select: { id: true, name: true, shortCode: true, department: true } },
+      },
+    });
+    if (!current) throw new HttpError(404, 'User not found');
+    if (!current.isActive) throw new HttpError(403, 'Account disabled');
+
+    const email = body.email.toLowerCase();
+    if (email !== current.email) {
+      const existing = await prisma.user.findUnique({
+        where: { institutionId_email: { institutionId: current.institutionId, email } },
+        select: { id: true },
+      });
+      if (existing && existing.id !== current.id) {
+        throw new HttpError(409, 'Email is already used by another account in this institution', 'email_conflict');
+      }
+    }
+
+    const changedFields = ['displayName', 'email', 'phoneNumber'].filter((field) => {
+      const next = field === 'email' ? email : (body as any)[field] ?? null;
+      const prev = (current as any)[field] ?? null;
+      return next !== prev;
+    });
+
+    const user = await prisma.user.update({
+      where: { id: current.id },
+      data: {
+        displayName: body.displayName,
+        email,
+        phoneNumber: body.phoneNumber ?? null,
+      },
+      include: {
+        institution: { select: { id: true, name: true, shortCode: true, department: true } },
+      },
+    });
+
+    if (changedFields.length) {
+      await audit(req, 'auth.profile.update', {
+        type: 'user',
+        id: user.id,
+        metadata: { changedFields },
+      });
+    }
+
+    res.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName: user.displayName,
+        phoneNumber: user.phoneNumber,
+        role: user.role,
+        studentNumber: user.studentNumber,
+        institution: user.institution,
+      },
     });
   } catch (err) { next(err); }
 });

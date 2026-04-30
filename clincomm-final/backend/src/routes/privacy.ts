@@ -30,7 +30,7 @@ function routeParam(value: unknown): string {
 async function findInstitutionUser(institutionId: string, userId: string) {
   return prisma.user.findFirst({
     where: { id: userId, institutionId },
-    select: { id: true, email: true, displayName: true, studentNumber: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+    select: { id: true, email: true, displayName: true, phoneNumber: true, studentNumber: true, role: true, isActive: true, createdAt: true, updatedAt: true },
   });
 }
 
@@ -45,7 +45,7 @@ function requestSelect() {
     createdAt: true,
     updatedAt: true,
     requester: { select: { id: true, displayName: true, email: true, role: true } },
-    targetUser: { select: { id: true, displayName: true, email: true, studentNumber: true, role: true, isActive: true } },
+    targetUser: { select: { id: true, displayName: true, email: true, phoneNumber: true, studentNumber: true, role: true, isActive: true } },
     fulfilledBy: { select: { id: true, displayName: true, email: true, role: true } },
   } as const;
 }

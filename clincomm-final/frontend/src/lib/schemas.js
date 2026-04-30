@@ -18,6 +18,7 @@ export const UserSchema = z.object({
   id: z.string(),
   email: z.string(),
   displayName: z.string(),
+  phoneNumber: z.string().nullish(),
   role: RoleSchema,
   studentNumber: z.string().nullish(),
   institution: z.object({

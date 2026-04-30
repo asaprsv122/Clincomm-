@@ -69,6 +69,7 @@ model User {
   email          String
   passwordHash   String?                   // null if SSO-only
   displayName    String
+  phoneNumber    String?
   studentNumber  String?                   // e.g. "M3-018" — institution-local ID
   role           Role         @default(STUDENT)
   isActive       Boolean      @default(true)
