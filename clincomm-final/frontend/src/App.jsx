@@ -231,6 +231,10 @@ const STRINGS = {
   eval_failed_s: { en: 'The AI service is temporarily unavailable. This may be due to API quota limits or network issues. Your session has NOT been saved — you can retry or discard.', zh: 'AI 服務暫時無法使用，可能是 API 額度不足或網路問題。本場練習尚未儲存，你可以重試或放棄。' },
   retry_eval: { en: 'Retry evaluation', zh: '重試評分' },
   discard: { en: 'Discard session', zh: '放棄本場' },
+  save_failed_t: { en: 'Not saved to school server', zh: '尚未儲存到學校伺服器' },
+  save_failed_s: { en: 'This session is visible only until you refresh this browser. Retry saving now; if it still fails, contact the course administrator.', zh: '這筆練習目前只暫時顯示在此瀏覽器，重新整理後可能消失。請先重試儲存；若仍失敗，請聯絡課程管理員。' },
+  retry_save: { en: 'Retry save', zh: '重試儲存' },
+  saving: { en: 'Saving…', zh: '儲存中…' },
   cancel: { en: 'Cancel', zh: '取消' },
   unsupported_mic: { en: 'Microphone not supported in this browser. Try Chrome or Edge.', zh: '此瀏覽器不支援語音輸入。請改用 Chrome 或 Edge。' },
   progress_title: { en: 'My Progress.', zh: '我的進度。' },
@@ -3473,6 +3477,13 @@ async function loadRecords() {
 async function saveRecord(record) {
   // Backend mode — POST the full session
   if (isLoggedIn() && getApi()) {
+    if (runtimeConfig.requireServerEvaluation && !record.evaluationToken) {
+      return {
+        ...record,
+        persistStatus: 'missing_evaluation_token',
+        persistError: 'A signed backend evaluation is required before saving this session.',
+      };
+    }
     try {
       const payload = {
         scenarioId: record.scenarioId,
@@ -3489,13 +3500,15 @@ async function saveRecord(record) {
         scoreOverall: record.scores?.overall,
         keyMoments: record.keyMoments,
         feedback: record.feedback,
+        techniquesUsed: record.techniquesUsed,
         expertDemoText: record.expertDemoText || record.expert,
         evaluationToken: record.evaluationToken,
         completedAt: record.completedAt ? new Date(record.completedAt).toISOString() : undefined,
         assignmentId: record.assignmentId,
       };
       const res = await getApi().post('/api/sessions', payload);
-      return { ...record, id: res.session.id };  // use backend id
+      const { persistStatus, persistError, ...savedRecord } = record;
+      return { ...savedRecord, id: res.session.id };  // use backend id
     } catch (err) {
       if (!runtimeConfig.allowLocalRecordFallback) {
         console.warn('[records] backend save failed; local fallback is disabled:', err.message);
@@ -4084,6 +4097,15 @@ export default function App() {
     }
     return persisted;
   };
+  const retrySaveRecord = async (record) => {
+    const persisted = await saveRecord(record);
+    setActiveRecord(persisted);
+    setRecords((prev) => {
+      const withoutOriginal = prev.filter((r) => r.id !== record.id);
+      return [persisted, ...withoutOriginal];
+    });
+    return persisted;
+  };
   const openRecord = async (record) => {
     setActiveRecord(record);
     setView('recordDetail');
@@ -4253,6 +4275,7 @@ export default function App() {
                      voiceEnabled={voiceEnabled} ambientEnabled={ambientEnabled} />
           ) : view === 'recordDetail' && activeRecord ? (
             <RecordDetail t={t} record={activeRecord} onBack={() => setView('records')}
+              onRetrySave={activeRecord.persistStatus ? retrySaveRecord : null}
               onRetry={() => { const sc = SCENARIOS.find(s => s.id === activeRecord.scenarioId); if (sc) startSession(sc); }} />
           ) : null}
         </main>
@@ -5090,10 +5113,11 @@ function Records({ t, records, onOpen }) {
 // ─────────────────────────────────────────────────────────────
 // Record Detail (same as v3)
 // ─────────────────────────────────────────────────────────────
-function RecordDetail({ t, record, onBack, onRetry }) {
+function RecordDetail({ t, record, onBack, onRetry, onRetrySave }) {
   const cat = CATEGORIES[record.category] || CATEGORY_FALLBACK; const Icon = cat.icon;
   const [tab, setTab] = useState('mine');
   const [revealedScores, setRevealedScores] = useState(record._scoreRevealed ? record.scores : null);
+  const [retrySaving, setRetrySaving] = useState(false);
 
   // Fetch the full session (transcript + educator reviews) from backend.
   // The records list endpoint returns summary-only, so historical sessions
@@ -5141,6 +5165,12 @@ function RecordDetail({ t, record, onBack, onRetry }) {
   const strengthCount = (record.keyMoments || []).filter(m => m.type === 'strength').length;
   const missCount = (record.keyMoments || []).filter(m => m.type === 'miss').length;
   const arousalTimeline = useMemo(() => transcript.map((m, i) => ({ idx: i, role: m.role, arousal: m.arousal ?? null })), [transcript]);
+  const retrySave = async () => {
+    if (!onRetrySave) return;
+    setRetrySaving(true);
+    try { await onRetrySave(record); }
+    finally { setRetrySaving(false); }
+  };
 
   return (
     <div className="fade-up">
@@ -5173,9 +5203,21 @@ function RecordDetail({ t, record, onBack, onRetry }) {
         <div style={{ maxWidth: 860, margin: '0 auto' }}>
           {record.persistStatus && (
             <div className="card-soft" style={{ padding: 14, marginBottom: 18, border: `1px solid ${T.amberTint}`, background: T.amberTint }}>
-              <div className="caption" style={{ fontSize: 13, color: T.inkSoft }}>
-                This session is visible locally in this browser, but it was not confirmed by the school server. Please retry or contact your course administrator before relying on this record.
+              <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 4 }}>{t('save_failed_t')}</div>
+              <div className="caption" style={{ fontSize: 13, color: T.inkSoft, lineHeight: 1.45 }}>
+                {t('save_failed_s')}
               </div>
+              {record.persistError && (
+                <div className="caption" style={{ fontSize: 11, color: T.inkMuted, marginTop: 8, wordBreak: 'break-word' }}>
+                  {record.persistError}
+                </div>
+              )}
+              {onRetrySave && (
+                <button onClick={retrySave} disabled={retrySaving} className="pill pill-primary focus-ring"
+                  style={{ marginTop: 10, padding: '8px 16px', fontSize: 13, fontWeight: 500, cursor: retrySaving ? 'wait' : 'pointer' }}>
+                  {retrySaving ? t('saving') : t('retry_save')}
+                </button>
+              )}
             </div>
           )}
           {record.scores && revealedScores && (

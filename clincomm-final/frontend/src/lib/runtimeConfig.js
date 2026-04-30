@@ -17,14 +17,15 @@ function envFlag(name, defaultValue = false) {
 }
 
 const isDev = Boolean(import.meta.env?.DEV);
+const allowLocalRecordFallback = envFlag('VITE_ALLOW_LOCAL_RECORD_FALLBACK', isDev);
 
 export const runtimeConfig = Object.freeze({
   enableDemoAccounts: envFlag('VITE_ENABLE_DEMO_ACCOUNTS', isDev),
   allowAnonymousDemo: envFlag('VITE_ALLOW_ANON_DEMO', false),
-  allowLocalRecordFallback: envFlag('VITE_ALLOW_LOCAL_RECORD_FALLBACK', isDev),
+  allowLocalRecordFallback,
   allowEducatorSampleData: envFlag('VITE_ALLOW_EDUCATOR_SAMPLE_DATA', isDev),
   showErrorStacks: envFlag('VITE_SHOW_ERROR_STACKS', isDev),
   useServerEvaluation: envFlag('VITE_USE_SERVER_EVALUATION', true),
-  requireServerEvaluation: envFlag('VITE_REQUIRE_SERVER_EVALUATION', false),
+  requireServerEvaluation: envFlag('VITE_REQUIRE_SERVER_EVALUATION', !isDev),
   defaultInstitutionCode: import.meta.env?.VITE_DEFAULT_INSTITUTION_CODE || (isDev ? 'demo' : ''),
 });
