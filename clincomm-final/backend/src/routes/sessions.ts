@@ -90,7 +90,7 @@ const createSessionSchema = z.object({
 });
 
 const issueReportSchema = z.object({
-  category: z.enum(['scenario', 'ai_reply', 'evaluation', 'technical', 'content', 'other']).default('other'),
+  category: z.enum(['scenario', 'case_sheet', 'ai_reply', 'evaluation', 'technical', 'content', 'other']).default('other'),
   body: z.string().trim().min(5).max(4000),
 });
 

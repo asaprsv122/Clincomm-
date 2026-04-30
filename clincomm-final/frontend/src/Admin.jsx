@@ -268,6 +268,7 @@ const STRINGS = {
   issue_mark_reviewed: { en: 'Mark reviewed', zh: '標記已查看' },
   issue_mark_resolved: { en: 'Mark resolved', zh: '標記已處理' },
   issue_cat_scenario: { en: 'Scenario content', zh: '情境內容' },
+  issue_cat_case_sheet: { en: 'Case sheet', zh: '病歷表' },
   issue_cat_ai_reply: { en: 'Patient reply', zh: '病人回覆' },
   issue_cat_evaluation: { en: 'AI scoring', zh: 'AI 評分' },
   issue_cat_technical: { en: 'Technical issue', zh: '技術問題' },

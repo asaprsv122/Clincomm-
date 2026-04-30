@@ -208,6 +208,7 @@ const STRINGS = {
   issue_report_sent: { en: 'Report sent to administrators.', zh: '已送出給管理員。' },
   issue_report_failed: { en: 'Could not send report. Please try again.', zh: '無法送出回報，請再試一次。' },
   issue_cat_scenario: { en: 'Scenario content', zh: '情境內容' },
+  issue_cat_case_sheet: { en: 'Case sheet', zh: '病歷表' },
   issue_cat_ai_reply: { en: 'Patient reply', zh: '病人回覆' },
   issue_cat_evaluation: { en: 'AI scoring', zh: 'AI 評分' },
   issue_cat_technical: { en: 'Technical issue', zh: '技術問題' },
@@ -5528,6 +5529,7 @@ function IssueReportPanel({ record, t }) {
 
   const options = [
     ['scenario', t('issue_cat_scenario')],
+    ['case_sheet', t('issue_cat_case_sheet')],
     ['ai_reply', t('issue_cat_ai_reply')],
     ['evaluation', t('issue_cat_evaluation')],
     ['technical', t('issue_cat_technical')],
