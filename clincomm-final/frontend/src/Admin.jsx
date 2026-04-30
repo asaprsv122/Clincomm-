@@ -93,6 +93,9 @@ const STRINGS = {
   add_to_cohort: { en: 'Add to cohort', zh: '加入班群' },
   no_members_yet: { en: 'No members yet.', zh: '尚無成員。' },
   added_members: { en: (n) => `Added ${n} member(s).`, zh: (n) => `已加入 ${n} 位成員。` },
+  remove_member: { en: 'Remove', zh: '移除' },
+  remove_member_confirm: { en: (name) => `Remove ${name} from this cohort? Their account and past sessions will remain.`, zh: (name) => `確定將 ${name} 從此班群移除？帳號與既有練習紀錄會保留。` },
+  member_removed: { en: (name) => `Removed ${name}.`, zh: (name) => `已移除 ${name}。` },
   assign_to_me: { en: 'Assign to me', zh: '指派給自己' },
   identifiers_required: { en: 'Enter at least one email or student number.', zh: '請至少輸入一個 email 或學號。' },
   th_average: { en: 'Avg', zh: '平均' },
@@ -933,6 +936,7 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
   const [loadError, setLoadError] = useState(null);
   const [memberError, setMemberError] = useState(null);
   const [message, setMessage] = useState(null);
+  const [removingMemberId, setRemovingMemberId] = useState(null);
   const [educators, setEducators] = useState([]);
   const [loadingEducators, setLoadingEducators] = useState(true);
   const [educatorId, setEducatorId] = useState('');
@@ -1011,6 +1015,24 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
     }
   }
 
+  async function removeMember(member) {
+    const label = member.displayName || member.email || member.studentNumber || member.id;
+    if (!window.confirm(t('remove_member_confirm', label))) return;
+    setMemberError(null);
+    setMessage(null);
+    setRemovingMemberId(member.id);
+    try {
+      await api.delete(`/api/cohorts/${cohortId}/members/${member.id}`);
+      setMessage(t('member_removed', label));
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setMemberError(e.message);
+    } finally {
+      setRemovingMemberId(null);
+    }
+  }
+
   const cohort = detail?.cohort;
   const members = detail?.members || [];
   const assignments = cohort?.assignments || [];
@@ -1070,11 +1092,12 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
                     <Th>{t('th_student_num')}</Th>
                     <Th>{t('th_sessions')}</Th>
                     <Th>{t('th_average')}</Th>
+                    <Th>{t('remove_member')}</Th>
                   </tr>
                 </thead>
                 <tbody>
                   {members.length === 0 ? (
-                    <tr><td colSpan={5} style={{ padding: 28, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_members_yet')}</td></tr>
+                    <tr><td colSpan={6} style={{ padding: 28, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('no_members_yet')}</td></tr>
                   ) : members.map((m) => (
                     <tr key={m.id} style={{ borderTop: '1px solid rgba(0,0,0,0.05)' }}>
                       <Td><strong style={{ color: T.ink }}>{m.displayName}</strong></Td>
@@ -1082,6 +1105,11 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
                       <Td color={T.inkMuted}>{m.studentNumber || '—'}</Td>
                       <Td>{m.stats?.sessions ?? 0}</Td>
                       <Td>{m.stats?.sessions ? m.stats.avg : '—'}</Td>
+                      <Td>
+                        <MiniAction danger disabled={removingMemberId === m.id} onClick={() => removeMember(m)}>
+                          {removingMemberId === m.id ? t('working') : t('remove_member')}
+                        </MiniAction>
+                      </Td>
                     </tr>
                   ))}
                 </tbody>
