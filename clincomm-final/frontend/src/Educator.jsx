@@ -7,7 +7,7 @@ import {
   AlertOctagon, Baby, UserX, Gamepad2, Brain, Award,
   Filter, ArrowUpRight, Check, AlertTriangle, Clock,
   Mail, ExternalLink, Menu, X as XIcon, Languages,
-  CalendarDays, Database, Loader2, BookMarked, Plus
+  CalendarDays, Database, Loader2, BookMarked, Plus, Trash2
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, ResponsiveContainer,
@@ -123,6 +123,10 @@ const STRINGS = {
   assignments_list_unavailable: { en: 'Assignment list is temporarily unavailable. You can still choose a cohort and scenarios.', zh: '作業列表暫時無法載入，但仍可先選班群和情境。' },
   assignment_no_cohorts: { en: 'No cohorts available', zh: '尚無可用班群' },
   assignment_no_scenarios: { en: 'No scenarios available', zh: '尚無可用情境' },
+  assignment_delete: { en: 'Delete', zh: '刪除' },
+  assignment_delete_confirm: { en: 'Confirm delete', zh: '確認刪除' },
+  assignment_delete_cancel: { en: 'Cancel', zh: '取消' },
+  assignment_deleted: { en: 'Assignment deleted.', zh: '作業已刪除。' },
   selected_count: { en: (n) => `${n} selected`, zh: (n) => `已選 ${n} 個` },
   status_published: { en: 'Published', zh: '已發布' },
   status_draft: { en: 'Draft', zh: '草稿' },
@@ -2129,6 +2133,8 @@ function AssignmentsView({ t }) {
   const [assignments, setAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState(null);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   const [form, setForm] = useState({
@@ -2222,6 +2228,28 @@ function AssignmentsView({ t }) {
       setError(e.message);
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function deleteAssignment(assignment) {
+    const api = window.__clincommApi;
+    if (!api) return;
+    if (pendingDeleteId !== assignment.id) {
+      setPendingDeleteId(assignment.id);
+      return;
+    }
+    setDeletingId(assignment.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.delete(`/api/assignments/${assignment.id}`);
+      setMessage(t('assignment_deleted'));
+      setAssignments((prev) => prev.filter((a) => a.id !== assignment.id));
+      setPendingDeleteId(null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setDeletingId(null);
     }
   }
 
@@ -2333,6 +2361,28 @@ function AssignmentsView({ t }) {
                                color: a.isPublished ? T.green : T.inkMuted }}>
                   {a.isPublished ? t('status_published') : t('status_draft')}
                 </span>
+                {pendingDeleteId === a.id ? (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <button type="button" onClick={() => setPendingDeleteId(null)} disabled={deletingId === a.id}
+                      className="focus-ring"
+                      style={{ border: `1px solid ${T.grayDark}`, background: T.white, color: T.inkMuted, borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: 'pointer' }}>
+                      {t('assignment_delete_cancel')}
+                    </button>
+                    <button type="button" onClick={() => deleteAssignment(a)} disabled={deletingId === a.id}
+                      className="focus-ring"
+                      style={{ border: 'none', background: T.redTint, color: T.red, borderRadius: 8, padding: '6px 10px', fontSize: 12, fontWeight: 700, cursor: deletingId === a.id ? 'wait' : 'pointer' }}>
+                      {deletingId === a.id ? '...' : t('assignment_delete_confirm')}
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => deleteAssignment(a)} disabled={Boolean(deletingId)}
+                    className="focus-ring"
+                    title={t('assignment_delete')}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, border: `1px solid ${T.grayDark}`, background: T.white, color: T.inkMuted, borderRadius: 8, padding: '6px 10px', fontSize: 12, cursor: deletingId ? 'wait' : 'pointer' }}>
+                    <Trash2 size={14} />
+                    {t('assignment_delete')}
+                  </button>
+                )}
               </div>
             ))}
           </div>

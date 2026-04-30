@@ -123,6 +123,36 @@ assignmentsRouter.patch('/:id/publish', requireAuth, requireRole('EDUCATOR', 'AD
   } catch (err) { next(err); }
 });
 
+// Delete an assignment. Student practice sessions remain; linked assignment
+// completion rows are removed by cascade and session links are set to null.
+assignmentsRouter.delete('/:id', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const a = await prisma.assignment.findFirst({
+      where: { id: req.params.id as string, cohort: { institutionId: auth.institutionId } },
+      include: {
+        cohort: { select: { id: true, educatorId: true } },
+        _count: { select: { completions: true } },
+      },
+    });
+    if (!a) throw new HttpError(404);
+    if (auth.role === 'EDUCATOR' && a.cohort.educatorId !== auth.sub) throw new HttpError(403);
+
+    await prisma.assignment.delete({ where: { id: a.id } });
+    await audit(req, 'assignment.delete', {
+      type: 'assignment',
+      id: a.id,
+      metadata: {
+        title: a.title,
+        cohortId: a.cohort.id,
+        scenarioCount: a.scenarioIds.length,
+        completionCount: a._count.completions,
+      },
+    });
+    res.status(204).send();
+  } catch (err) { next(err); }
+});
+
 // Completion summary (who's done what)
 assignmentsRouter.get('/:id/completions', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
   try {
