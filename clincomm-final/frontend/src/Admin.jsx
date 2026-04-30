@@ -85,6 +85,7 @@ const STRINGS = {
   user_deactivated: { en: (name) => `Deactivated ${name}.`, zh: (name) => `已停用 ${name}。` },
   user_reactivated: { en: (name) => `Reactivated ${name}.`, zh: (name) => `已啟用 ${name}。` },
   user_actions: { en: 'Actions', zh: '操作' },
+  manage_user: { en: 'Manage', zh: '管理' },
 
   // Cohorts view
   cohorts_title: { en: 'Cohorts.', zh: '班群。' },
@@ -1174,6 +1175,7 @@ function UsersView({ t }) {
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [busyUserId, setBusyUserId] = useState(null);
+  const [actionUserId, setActionUserId] = useState(null);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
 
@@ -1208,6 +1210,7 @@ function UsersView({ t }) {
       setError(e.message);
     } finally {
       setBusyUserId(null);
+      setActionUserId(null);
     }
   }
 
@@ -1274,9 +1277,20 @@ function UsersView({ t }) {
                     <Td>{u._count?.sessions ?? 0}</Td>
                     <Td>{u.ltiPlatformId ? <CheckCircle2 size={14} color={T.green} /> : <span style={{ color: T.inkFaint }}>—</span>}</Td>
                     <Td>
-                      <MiniAction danger={u.isActive} disabled={busyUserId === u.id} onClick={() => setUserActive(u, !u.isActive)}>
-                        {busyUserId === u.id ? t('working') : t(u.isActive ? 'deactivate_user' : 'reactivate_user')}
-                      </MiniAction>
+                      {actionUserId === u.id ? (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <MiniAction danger={u.isActive} disabled={busyUserId === u.id} onClick={() => setUserActive(u, !u.isActive)}>
+                            {busyUserId === u.id ? t('working') : t(u.isActive ? 'deactivate_user' : 'reactivate_user')}
+                          </MiniAction>
+                          <MiniAction disabled={busyUserId === u.id} onClick={() => setActionUserId(null)}>
+                            {t('cancel')}
+                          </MiniAction>
+                        </div>
+                      ) : (
+                        <MiniAction onClick={() => setActionUserId(u.id)}>
+                          {t('manage_user')}
+                        </MiniAction>
+                      )}
                     </Td>
                   </tr>
                 ))}
