@@ -120,6 +120,9 @@ const STRINGS = {
   assignments_empty: { en: 'No assignments yet.', zh: '尚未建立作業。' },
   assignments_created: { en: 'Assignment created.', zh: '作業已建立。' },
   assignments_load_fail: { en: 'Failed to load assignments.', zh: '作業載入失敗。' },
+  assignments_list_unavailable: { en: 'Assignment list is temporarily unavailable. You can still choose a cohort and scenarios.', zh: '作業列表暫時無法載入，但仍可先選班群和情境。' },
+  assignment_no_cohorts: { en: 'No cohorts available', zh: '尚無可用班群' },
+  assignment_no_scenarios: { en: 'No scenarios available', zh: '尚無可用情境' },
   selected_count: { en: (n) => `${n} selected`, zh: (n) => `已選 ${n} 個` },
   status_published: { en: 'Published', zh: '已發布' },
   status_draft: { en: 'Draft', zh: '草稿' },
@@ -2143,16 +2146,42 @@ function AssignmentsView({ t }) {
     setLoading(true);
     setError(null);
     try {
-      const [cohortData, scenarioData, assignmentData] = await Promise.all([
+      const [cohortResult, scenarioResult, assignmentResult] = await Promise.allSettled([
         api.get('/api/cohorts'),
         api.get('/api/scenarios'),
         api.get('/api/assignments'),
       ]);
-      const cs = cohortData.cohorts || [];
-      setCohorts(cs);
-      setScenarios(scenarioData.scenarios || []);
-      setAssignments(assignmentData.assignments || []);
-      setForm((prev) => ({ ...prev, cohortId: prev.cohortId || cs[0]?.id || '' }));
+
+      if (cohortResult.status === 'fulfilled') {
+        const cs = cohortResult.value.cohorts || [];
+        setCohorts(cs);
+        setForm((prev) => ({ ...prev, cohortId: prev.cohortId || cs[0]?.id || '' }));
+      } else {
+        setCohorts([]);
+      }
+
+      if (scenarioResult.status === 'fulfilled') {
+        setScenarios(scenarioResult.value.scenarios || []);
+      } else {
+        setScenarios([]);
+      }
+
+      if (assignmentResult.status === 'fulfilled') {
+        setAssignments(assignmentResult.value.assignments || []);
+      } else {
+        setAssignments([]);
+      }
+
+      const blockingError = cohortResult.status === 'rejected'
+        ? cohortResult.reason
+        : scenarioResult.status === 'rejected'
+          ? scenarioResult.reason
+          : null;
+      if (blockingError) {
+        setError(blockingError.message || t('assignments_load_fail'));
+      } else if (assignmentResult.status === 'rejected') {
+        setError(t('assignments_list_unavailable'));
+      }
     } catch (e) {
       setError(e.message || t('assignments_load_fail'));
     } finally {
@@ -2221,6 +2250,7 @@ function AssignmentsView({ t }) {
             <select value={form.cohortId} onChange={(e) => setForm({ ...form, cohortId: e.target.value })}
               className="focus-ring"
               style={{ width: '100%', padding: '10px 12px', background: T.gray, border: 'none', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
+              {cohorts.length === 0 && <option value="">{t('assignment_no_cohorts')}</option>}
               {cohorts.map((c) => <option key={c.id} value={c.id}>{c.name} / {c.term}</option>)}
             </select>
 
@@ -2271,7 +2301,7 @@ function AssignmentsView({ t }) {
                 </label>
               ))}
               {!loading && scenarios.length === 0 && (
-                <div className="caption" style={{ padding: 24, textAlign: 'center', color: T.inkMuted }}>{t('assignments_load_fail')}</div>
+                <div className="caption" style={{ padding: 24, textAlign: 'center', color: T.inkMuted }}>{t('assignment_no_scenarios')}</div>
               )}
             </div>
           </div>

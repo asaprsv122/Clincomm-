@@ -14,7 +14,8 @@
 
 function shouldUsePagesProxy() {
   if (typeof window === 'undefined') return false;
-  return window.location.hostname === 'clincomm.pages.dev';
+  const host = window.location.hostname;
+  return host === 'clincomm.pages.dev' || host.endsWith('.clincomm.pages.dev');
 }
 
 const DEFAULT_API_BASE = typeof window !== 'undefined'
