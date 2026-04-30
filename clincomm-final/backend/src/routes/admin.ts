@@ -376,7 +376,7 @@ adminRouter.get('/users', requireRole('ADMIN'), async (req, res, next) => {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       orderBy: [{ role: 'asc' }, { displayName: 'asc' }],
       select: {
-        id: true, email: true, displayName: true, studentNumber: true,
+        id: true, email: true, displayName: true, phoneNumber: true, studentNumber: true,
         role: true, isActive: true, createdAt: true,
         ltiPlatformId: true,
         _count: { select: { sessions: true, memberships: true } },
@@ -387,10 +387,38 @@ adminRouter.get('/users', requireRole('ADMIN'), async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+const optionalProfileField = (max: number) => z.string().trim().max(max).transform((value) => value || undefined).optional();
+const nullableProfileField = (max: number) => z.union([
+  z.string().trim().max(max).transform((value) => value || null),
+  z.null(),
+]).optional();
+
+async function assertUserEmailAvailable(institutionId: string, email: string, excludeUserId?: string) {
+  const existing = await prisma.user.findUnique({
+    where: { institutionId_email: { institutionId, email } },
+    select: { id: true },
+  });
+  if (existing && existing.id !== excludeUserId) {
+    throw new HttpError(409, 'Email is already used by another account in this institution', 'email_conflict');
+  }
+}
+
+async function assertStudentNumberAvailable(institutionId: string, studentNumber: string | null | undefined, excludeUserId?: string) {
+  if (!studentNumber) return;
+  const existing = await prisma.user.findUnique({
+    where: { institutionId_studentNumber: { institutionId, studentNumber } },
+    select: { id: true },
+  });
+  if (existing && existing.id !== excludeUserId) {
+    throw new HttpError(409, 'Student number is already used by another account in this institution', 'student_number_conflict');
+  }
+}
+
 const createUserSchema = z.object({
-  email: z.string().email(),
-  displayName: z.string().min(1),
-  studentNumber: z.string().optional(),
+  email: z.string().trim().email(),
+  displayName: z.string().trim().min(1),
+  phoneNumber: optionalProfileField(50),
+  studentNumber: optionalProfileField(100),
   role: z.enum(['STUDENT', 'EDUCATOR', 'ADMIN']).default('STUDENT'),
   password: z.string().min(8).optional(),  // optional if SSO-only
 });
@@ -398,13 +426,17 @@ const createUserSchema = z.object({
 adminRouter.post('/users', requireRole('ADMIN'), async (req, res, next) => {
   try {
     const body = createUserSchema.parse(req.body);
+    const email = body.email.toLowerCase();
+    await assertUserEmailAvailable(req.auth!.institutionId, email);
+    await assertStudentNumberAvailable(req.auth!.institutionId, body.studentNumber);
     const pwHash = body.password ? await argon2.hash(body.password) : null;
     const user = await prisma.user.create({
       data: {
         institutionId: req.auth!.institutionId,
-        email: body.email.toLowerCase(),
+        email,
         displayName: body.displayName,
-        studentNumber: body.studentNumber,
+        phoneNumber: body.phoneNumber || null,
+        studentNumber: body.studentNumber || null,
         role: body.role,
         passwordHash: pwHash,
       },
@@ -417,17 +449,15 @@ adminRouter.post('/users', requireRole('ADMIN'), async (req, res, next) => {
 adminRouter.patch('/users/:id', requireRole('ADMIN'), async (req, res, next) => {
   try {
     const schema = z.object({
-      displayName: z.string().optional(),
+      email: z.string().trim().email().optional(),
+      displayName: z.string().trim().min(1).optional(),
+      phoneNumber: nullableProfileField(50),
+      studentNumber: nullableProfileField(100),
       role: z.enum(['STUDENT', 'EDUCATOR', 'ADMIN']).optional(),
       isActive: z.boolean().optional(),
       password: z.string().min(8).optional(),
     });
     const body = schema.parse(req.body);
-    const data: any = { ...body };
-    if (body.password) {
-      data.passwordHash = await argon2.hash(body.password);
-      delete data.password;
-    }
     const user = await prisma.user.findFirst({
       where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
     });
@@ -438,6 +468,28 @@ adminRouter.patch('/users/:id', requireRole('ADMIN'), async (req, res, next) => 
     if (user.id === req.auth!.sub && body.role && body.role !== 'ADMIN') {
       throw new HttpError(400, 'You cannot remove your own admin role');
     }
+
+    const email = body.email?.toLowerCase();
+    if (email && email !== user.email) {
+      await assertUserEmailAvailable(user.institutionId, email, user.id);
+    }
+    if (body.studentNumber !== undefined && body.studentNumber !== user.studentNumber) {
+      await assertStudentNumberAvailable(user.institutionId, body.studentNumber, user.id);
+    }
+
+    const data: any = {};
+    if (email) data.email = email;
+    if (body.displayName !== undefined) data.displayName = body.displayName;
+    if (body.phoneNumber !== undefined) data.phoneNumber = body.phoneNumber;
+    if (body.studentNumber !== undefined) data.studentNumber = body.studentNumber;
+    if (body.role !== undefined) data.role = body.role;
+    if (body.isActive !== undefined) data.isActive = body.isActive;
+    if (body.password) data.passwordHash = await argon2.hash(body.password);
+
+    if (Object.keys(data).length === 0) {
+      throw new HttpError(400, 'No user changes provided');
+    }
+
     const updated = await prisma.user.update({
       where: { id: user.id },
       data,
@@ -503,6 +555,7 @@ adminRouter.post('/users/import', requireRole('ADMIN'), async (req, res, next) =
       rows = parsed.map((r) => ({
         email: r.email,
         displayName: r.displayName || r.name || '',
+        phoneNumber: r.phoneNumber || r.phone || undefined,
         studentNumber: r.studentNumber || undefined,
         role: ((r.role || 'STUDENT').toUpperCase() as any),
         password: r.password || body.defaultPassword,
@@ -520,7 +573,8 @@ adminRouter.post('/users/import', requireRole('ADMIN'), async (req, res, next) =
             institutionId: req.auth!.institutionId,
             email: r.email.toLowerCase(),
             displayName: r.displayName,
-            studentNumber: r.studentNumber,
+            phoneNumber: r.phoneNumber || null,
+            studentNumber: r.studentNumber || null,
             role: r.role,
             passwordHash: pwHash,
           },

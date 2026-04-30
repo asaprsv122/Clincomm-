@@ -87,6 +87,13 @@ const STRINGS = {
   user_reactivated: { en: (name) => `Reactivated ${name}.`, zh: (name) => `已啟用 ${name}。` },
   user_actions: { en: 'Actions', zh: '操作' },
   manage_user: { en: 'Manage', zh: '管理' },
+  edit_user: { en: 'Edit', zh: '編輯' },
+  edit_user_title: { en: 'Edit user', zh: '編輯使用者' },
+  phone_number_opt: { en: 'Mobile phone (optional)', zh: '手機（選填）' },
+  new_password_opt: { en: 'New password (optional)', zh: '新密碼（選填）' },
+  user_updated: { en: 'User updated.', zh: '使用者資料已更新。' },
+  email_conflict: { en: 'This email is already used by another account.', zh: '這個電子郵件已被其他帳號使用。' },
+  student_number_conflict: { en: 'This student number is already used by another account.', zh: '這個學號已被其他帳號使用。' },
 
   // Cohorts view
   cohorts_title: { en: 'Cohorts.', zh: '班群。' },
@@ -1523,6 +1530,7 @@ function UsersView({ t }) {
   const [roleFilter, setRoleFilter] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [editingUser, setEditingUser] = useState(null);
   const [busyUserId, setBusyUserId] = useState(null);
   const [actionUserId, setActionUserId] = useState(null);
   const [error, setError] = useState(null);
@@ -1619,7 +1627,10 @@ function UsersView({ t }) {
                 ) : users.map((u) => (
                   <tr key={u.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)', opacity: u.isActive ? 1 : 0.58 }}>
                     <Td><strong style={{ color: T.ink }}>{u.displayName}</strong></Td>
-                    <Td color={T.inkMuted}>{u.email}</Td>
+                    <Td color={T.inkMuted}>
+                      <div>{u.email}</div>
+                      {u.phoneNumber && <div style={{ color: T.inkFaint, fontSize: 12, marginTop: 2 }}>{u.phoneNumber}</div>}
+                    </Td>
                     <Td><RoleBadge role={u.role} /></Td>
                     <Td><StatusBadge active={u.isActive} t={t} /></Td>
                     <Td color={T.inkMuted}>{u.studentNumber || '—'}</Td>
@@ -1628,6 +1639,9 @@ function UsersView({ t }) {
                     <Td>
                       {actionUserId === u.id ? (
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <MiniAction disabled={busyUserId === u.id} onClick={() => { setEditingUser(u); setActionUserId(null); }}>
+                            {t('edit_user')}
+                          </MiniAction>
                           <MiniAction danger={u.isActive} disabled={busyUserId === u.id} onClick={() => setUserActive(u, !u.isActive)}>
                             {busyUserId === u.id ? t('working') : t(u.isActive ? 'deactivate_user' : 'reactivate_user')}
                           </MiniAction>
@@ -1649,6 +1663,14 @@ function UsersView({ t }) {
         </div>
 
         {showNew && <NewUserModal onClose={() => setShowNew(false)} onCreated={() => { setShowNew(false); load(); }} t={t} />}
+        {editingUser && (
+          <EditUserModal
+            user={editingUser}
+            onClose={() => setEditingUser(null)}
+            onSaved={() => { setEditingUser(null); setMessage(t('user_updated')); load(); }}
+            t={t}
+          />
+        )}
         {showImport && <ImportCsvModal onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load(); }} t={t} />}
       </div>
     </div>
@@ -1685,7 +1707,7 @@ function StatusBadge({ active, t }) {
 }
 
 function NewUserModal({ onClose, onCreated, t }) {
-  const [form, setForm] = useState({ email: '', displayName: '', studentNumber: '', role: 'STUDENT', password: '' });
+  const [form, setForm] = useState({ email: '', displayName: '', phoneNumber: '', studentNumber: '', role: 'STUDENT', password: '' });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   async function submit() {
@@ -1694,17 +1716,23 @@ function NewUserModal({ onClose, onCreated, t }) {
       await api.post('/api/admin/users', {
         email: form.email.trim().toLowerCase(),
         displayName: form.displayName.trim(),
+        phoneNumber: form.phoneNumber.trim() || undefined,
         studentNumber: form.studentNumber.trim() || undefined,
         role: form.role,
         password: form.password || undefined,
       });
       onCreated();
-    } catch (e) { setError(e.message); } finally { setSubmitting(false); }
+    } catch (e) {
+      if (e.code === 'email_conflict') setError(t('email_conflict'));
+      else if (e.code === 'student_number_conflict') setError(t('student_number_conflict'));
+      else setError(e.message);
+    } finally { setSubmitting(false); }
   }
   return (
     <Modal title={t('new_user_title')} onClose={onClose}>
       <TextField label={t('full_name')} value={form.displayName} onChange={(v) => setForm({ ...form, displayName: v })} />
       <TextField label={t('email')} value={form.email} onChange={(v) => setForm({ ...form, email: v })} type="email" />
+      <TextField label={t('phone_number_opt')} value={form.phoneNumber} onChange={(v) => setForm({ ...form, phoneNumber: v })} />
       <TextField label={t('student_number_opt')} value={form.studentNumber} onChange={(v) => setForm({ ...form, studentNumber: v })} />
       <SelectField label={t('role')} value={form.role} onChange={(v) => setForm({ ...form, role: v })}
         options={[['STUDENT', t('role_student')], ['EDUCATOR', t('role_educator')], ['ADMIN', t('role_admin')]]} />
@@ -1716,9 +1744,63 @@ function NewUserModal({ onClose, onCreated, t }) {
   );
 }
 
+function EditUserModal({ user, onClose, onSaved, t }) {
+  const [form, setForm] = useState({
+    email: user.email || '',
+    displayName: user.displayName || '',
+    phoneNumber: user.phoneNumber || '',
+    studentNumber: user.studentNumber || '',
+    role: user.role || 'STUDENT',
+    isActive: user.isActive !== false,
+    password: '',
+  });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function submit() {
+    setError(null);
+    setSubmitting(true);
+    try {
+      await api.patch(`/api/admin/users/${user.id}`, {
+        email: form.email.trim().toLowerCase(),
+        displayName: form.displayName.trim(),
+        phoneNumber: form.phoneNumber.trim() || null,
+        studentNumber: form.studentNumber.trim() || null,
+        role: form.role,
+        isActive: form.isActive,
+        password: form.password || undefined,
+      });
+      onSaved();
+    } catch (e) {
+      if (e.code === 'email_conflict') setError(t('email_conflict'));
+      else if (e.code === 'student_number_conflict') setError(t('student_number_conflict'));
+      else setError(e.message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <Modal title={t('edit_user_title')} onClose={onClose}>
+      <TextField label={t('full_name')} value={form.displayName} onChange={(v) => setForm({ ...form, displayName: v })} />
+      <TextField label={t('email')} value={form.email} onChange={(v) => setForm({ ...form, email: v })} type="email" />
+      <TextField label={t('phone_number_opt')} value={form.phoneNumber} onChange={(v) => setForm({ ...form, phoneNumber: v })} />
+      <TextField label={t('student_number_opt')} value={form.studentNumber} onChange={(v) => setForm({ ...form, studentNumber: v })} />
+      <SelectField label={t('role')} value={form.role} onChange={(v) => setForm({ ...form, role: v })}
+        options={[['STUDENT', t('role_student')], ['EDUCATOR', t('role_educator')], ['ADMIN', t('role_admin')]]} />
+      <SelectField label={t('th_status')} value={form.isActive ? 'active' : 'inactive'} onChange={(v) => setForm({ ...form, isActive: v === 'active' })}
+        options={[['active', t('user_active')], ['inactive', t('user_inactive')]]} />
+      <TextField label={t('new_password_opt')} value={form.password} onChange={(v) => setForm({ ...form, password: v })} type="password" />
+      {error && <ErrorBar message={error} />}
+      <ModalActions onCancel={onClose} onSubmit={submit} submitting={submitting} submitLabel={t('save')}
+        disabled={!form.email.trim() || !form.displayName.trim()} t={t} />
+    </Modal>
+  );
+}
+
 function ImportCsvModal({ onClose, onDone, t }) {
   const [csv, setCsv] = useState(
-    'email,displayName,studentNumber,role,password\nstudent001@school.edu,Student One,M3-001,STUDENT,\n'
+    'email,displayName,phoneNumber,studentNumber,role,password\nstudent001@school.edu,Student One,,M3-001,STUDENT,\n'
   );
   const [defaultPw, setDefaultPw] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -1736,7 +1818,7 @@ function ImportCsvModal({ onClose, onDone, t }) {
   return (
     <Modal title={t('bulk_import_title')} onClose={onClose} wide>
       <p style={{ fontSize: 13, color: T.inkMuted, margin: '0 0 10px' }}>
-        {t('csv_header_hint')} <code style={{ background: T.gray, padding: '1px 5px', borderRadius: 4 }}>email,displayName,studentNumber,role,password</code>
+        {t('csv_header_hint')} <code style={{ background: T.gray, padding: '1px 5px', borderRadius: 4 }}>email,displayName,phoneNumber,studentNumber,role,password</code>
       </p>
       <textarea value={csv} onChange={(e) => setCsv(e.target.value)} rows={10}
         style={{ width: '100%', padding: 12, fontFamily: 'Consolas, monospace', fontSize: 12,
