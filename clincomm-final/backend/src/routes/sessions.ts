@@ -79,7 +79,11 @@ const createSessionSchema = z.object({
   keyMoments: z.any().optional(),
   feedback: z.any().optional(),
   techniquesUsed: z.array(z.string()).optional(),  // evaluator-tagged techniques
-  expertDemoText: z.string().max(50_000).optional(),
+  expertDemoText: z.preprocess((value) => {
+    if (value == null || value === '') return undefined;
+    if (typeof value === 'string') return value;
+    return JSON.stringify(value);
+  }, z.string().max(200_000).optional()),
   evaluationToken: z.string().max(100_000).optional(),
   assignmentId: z.string().optional(),
   completedAt: z.string().datetime().optional(),

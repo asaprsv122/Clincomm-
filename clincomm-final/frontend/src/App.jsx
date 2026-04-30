@@ -3429,7 +3429,7 @@ function sessionToRecord(s, fallback = {}) {
     feedback: s.feedback ?? fallback.feedback,
     techniquesUsed: s.techniquesUsed ?? fallback.techniquesUsed,
     keyMoments: s.keyMoments ?? fallback.keyMoments,
-    expert: s.expertDemoText ?? fallback.expert ?? fallback.expertDemoText,
+    expert: parseExpertDemo(s.expertDemoText ?? fallback.expert ?? fallback.expertDemoText),
     expertDemoText: s.expertDemoText ?? fallback.expertDemoText,
     scores: {
       empathy: s.scoreEmpathy ?? fallback.scores?.empathy,
@@ -3438,6 +3438,18 @@ function sessionToRecord(s, fallback = {}) {
       overall: s.scoreOverall ?? fallback.scores?.overall,
     },
   };
+}
+
+function parseExpertDemo(value) {
+  if (!value) return value;
+  if (typeof value !== 'string') return value;
+  try { return JSON.parse(value); } catch { return value; }
+}
+
+function serializeExpertDemo(value) {
+  if (!value) return undefined;
+  if (typeof value === 'string') return value;
+  try { return JSON.stringify(value); } catch { return String(value); }
 }
 
 async function loadRecordDetail(record) {
@@ -3501,7 +3513,7 @@ async function saveRecord(record) {
         keyMoments: record.keyMoments,
         feedback: record.feedback,
         techniquesUsed: record.techniquesUsed,
-        expertDemoText: record.expertDemoText || record.expert,
+        expertDemoText: serializeExpertDemo(record.expertDemoText || record.expert),
         evaluationToken: record.evaluationToken,
         completedAt: record.completedAt ? new Date(record.completedAt).toISOString() : undefined,
         assignmentId: record.assignmentId,
@@ -5387,7 +5399,8 @@ function Bubble({ role, text, highlighted }) {
 }
 
 function ExpertTab({ t, record }) {
-  if (!record.expert) {
+  const expert = parseExpertDemo(record.expert);
+  if (!expert || !Array.isArray(expert.expertTranscript)) {
     return (
       <div className="card-soft" style={{ padding: 32, textAlign: 'center' }}>
         <Sparkles size={22} color={T.inkFaint} style={{ marginBottom: 10 }} />
@@ -5402,11 +5415,11 @@ function ExpertTab({ t, record }) {
           <GitCompare size={14} color={T.blue} strokeWidth={2.5} />
           <span className="caption" style={{ fontSize: 12, fontWeight: 600, color: T.blue, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{t('expert_note')}</span>
         </div>
-        <p className="body" style={{ fontSize: 14, color: T.ink, margin: 0 }}>{record.expert.whatExpertDoesDifferently}</p>
+        <p className="body" style={{ fontSize: 14, color: T.ink, margin: 0 }}>{expert.whatExpertDoesDifferently}</p>
       </div>
       <div className="card-soft" style={{ padding: 24 }}>
-        {record.expert.expertTranscript.map((m, i) => (
-          <div key={i} style={{ marginBottom: i < record.expert.expertTranscript.length - 1 ? 8 : 0 }}>
+        {expert.expertTranscript.map((m, i) => (
+          <div key={i} style={{ marginBottom: i < expert.expertTranscript.length - 1 ? 8 : 0 }}>
             <Bubble role={m.role === 'clinician' ? 'clinician' : 'patient'} text={m.text} />
           </div>
         ))}

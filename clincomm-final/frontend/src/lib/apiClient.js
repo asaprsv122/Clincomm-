@@ -136,7 +136,17 @@ async function request(method, path, { body, headers = {}, retry = true, raw = f
     try { data = JSON.parse(text); } catch { data = { text }; }
   }
   if (!res.ok) {
-    const err = new Error(data?.error?.message || `${method} ${path} failed: ${res.status}`);
+    const issueText = Array.isArray(data?.error?.issues)
+      ? data.error.issues
+          .slice(0, 4)
+          .map((issue) => {
+            const field = Array.isArray(issue.path) && issue.path.length ? issue.path.join('.') : 'body';
+            return `${field}: ${issue.message}`;
+          })
+          .join('; ')
+      : '';
+    const message = data?.error?.message || `${method} ${path} failed: ${res.status}`;
+    const err = new Error(issueText ? `${message}: ${issueText}` : message);
     err.status = res.status;
     err.code = data?.error?.code;
     err.data = data;
