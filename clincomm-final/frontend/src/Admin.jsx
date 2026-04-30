@@ -96,6 +96,9 @@ const STRINGS = {
   assign_to_me: { en: 'Assign to me', zh: '指派給自己' },
   identifiers_required: { en: 'Enter at least one email or student number.', zh: '請至少輸入一個 email 或學號。' },
   th_average: { en: 'Avg', zh: '平均' },
+  change_educator: { en: 'Change educator', zh: '更換教師' },
+  save_educator: { en: 'Save educator', zh: '儲存教師' },
+  educator_updated: { en: 'Educator updated.', zh: '已更換負責教師。' },
 
   // New user modal
   new_user_title: { en: 'New user', zh: '新增使用者' },
@@ -927,17 +930,25 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
   const [loading, setLoading] = useState(true);
   const [identifiers, setIdentifiers] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const [memberError, setMemberError] = useState(null);
   const [message, setMessage] = useState(null);
+  const [educators, setEducators] = useState([]);
+  const [loadingEducators, setLoadingEducators] = useState(true);
+  const [educatorId, setEducatorId] = useState('');
+  const [educatorSaving, setEducatorSaving] = useState(false);
+  const [educatorError, setEducatorError] = useState(null);
+  const [educatorMessage, setEducatorMessage] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const data = await api.get(`/api/cohorts/${cohortId}`);
       setDetail(data);
+      setEducatorId(data.cohort?.educator?.id || '');
     } catch (e) {
-      setError(e.message);
+      setLoadError(e.message);
     } finally {
       setLoading(false);
     }
@@ -945,12 +956,28 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
 
   useEffect(() => { load(); }, [load]);
 
+  useEffect(() => {
+    let alive = true;
+    setLoadingEducators(true);
+    api.get('/api/admin/users?role=EDUCATOR&limit=200')
+      .then((data) => {
+        if (alive) setEducators((data.users || []).filter((u) => u.isActive !== false));
+      })
+      .catch(() => {
+        if (alive) setEducators([]);
+      })
+      .finally(() => {
+        if (alive) setLoadingEducators(false);
+      });
+    return () => { alive = false; };
+  }, []);
+
   async function submit() {
     const values = identifiers.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
     setMessage(null);
-    setError(null);
+    setMemberError(null);
     if (!values.length) {
-      setError(t('identifiers_required'));
+      setMemberError(t('identifiers_required'));
       return;
     }
     setSubmitting(true);
@@ -961,20 +988,46 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
       await load();
       onChanged?.();
     } catch (e) {
-      setError(e.message);
+      setMemberError(e.message);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function saveEducator() {
+    if (!educatorId || educatorId === detail?.cohort?.educator?.id) return;
+    setEducatorError(null);
+    setEducatorMessage(null);
+    setEducatorSaving(true);
+    try {
+      await api.patch(`/api/cohorts/${cohortId}`, { educatorId });
+      setEducatorMessage(t('educator_updated'));
+      await load();
+      onChanged?.();
+    } catch (e) {
+      setEducatorError(e.message);
+    } finally {
+      setEducatorSaving(false);
     }
   }
 
   const cohort = detail?.cohort;
   const members = detail?.members || [];
   const assignments = cohort?.assignments || [];
+  const educatorOptions = useMemo(() => {
+    const options = educators.map((u) => [u.id, `${u.displayName}${u.email ? ` (${u.email})` : ''}`]);
+    if (cohort?.educator?.id && !options.some(([id]) => id === cohort.educator.id)) {
+      options.unshift([cohort.educator.id, cohort.educator.displayName]);
+    }
+    return options.length ? options : [['', loadingEducators ? t('loading') : t('cohort_educator')]];
+  }, [cohort, educators, loadingEducators, t]);
 
   return (
     <Modal title={cohort?.name || t('cohort_detail')} onClose={onClose} wide>
       {loading && !detail ? (
         <LoadingState t={t} />
+      ) : loadError && !detail ? (
+        <ErrorBar message={loadError} />
       ) : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10, marginBottom: 18 }}>
@@ -984,7 +1037,30 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
             <MetricTile label={t('cohort_assignments')} value={assignments.length} />
           </div>
 
-          <FormSection title={t('cohort_members')} first>
+          <FormSection title={t('change_educator')} first>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 260px' }}>
+                <SelectField label={t('cohort_educator')} value={educatorId} onChange={setEducatorId}
+                  options={educatorOptions} />
+              </div>
+              <button className="pill pill-primary" onClick={saveEducator}
+                disabled={educatorSaving || !educatorId || educatorId === cohort?.educator?.id}
+                style={{ padding: '9px 16px', border: 'none', fontSize: 13, fontWeight: 500,
+                         background: educatorSaving || !educatorId || educatorId === cohort?.educator?.id ? T.grayDark : T.blue,
+                         color: educatorSaving || !educatorId || educatorId === cohort?.educator?.id ? T.inkMuted : T.white,
+                         cursor: educatorSaving ? 'wait' : 'pointer', marginBottom: 10 }}>
+                {educatorSaving ? t('working') : t('save_educator')}
+              </button>
+            </div>
+            {educatorMessage && (
+              <div style={{ background: T.greenTint, color: T.green, padding: '10px 14px', borderRadius: 8, fontSize: 13, marginTop: 2 }}>
+                {educatorMessage}
+              </div>
+            )}
+            {educatorError && <ErrorBar message={educatorError} />}
+          </FormSection>
+
+          <FormSection title={t('cohort_members')}>
             <div style={{ overflowX: 'auto', border: `1px solid ${T.grayDark}`, borderRadius: 10 }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}>
                 <thead>
@@ -1026,7 +1102,7 @@ function CohortDetailModal({ cohortId, onClose, onChanged, t }) {
                 {message}
               </div>
             )}
-            {error && <ErrorBar message={error} />}
+            {memberError && <ErrorBar message={memberError} />}
             <ModalActions onSubmit={submit} submitting={submitting} submitLabel={t('add_to_cohort')}
               disabled={!identifiers.trim()} t={t} />
           </FormSection>

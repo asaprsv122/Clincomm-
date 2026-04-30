@@ -45,6 +45,21 @@ const createCohortSchema = z.object({
   term: z.string().min(1),
   educatorId: z.string().optional(),
 });
+
+async function resolveAssignableEducator(educatorId: string, institutionId: string) {
+  const educator = await prisma.user.findFirst({
+    where: {
+      id: educatorId,
+      institutionId,
+      role: { in: ['EDUCATOR', 'ADMIN'] },
+      isActive: true,
+    },
+    select: { id: true },
+  });
+  if (!educator) throw new HttpError(400, 'Educator not found');
+  return educator.id;
+}
+
 cohortsRouter.post('/', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
   try {
     const auth = req.auth!;
@@ -56,17 +71,7 @@ cohortsRouter.post('/', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (re
     }
 
     if (auth.role === 'ADMIN' && body.educatorId) {
-      const educator = await prisma.user.findFirst({
-        where: {
-          id: body.educatorId,
-          institutionId: auth.institutionId,
-          role: { in: ['EDUCATOR', 'ADMIN'] },
-          isActive: true,
-        },
-        select: { id: true },
-      });
-      if (!educator) throw new HttpError(400, 'Educator not found');
-      educatorId = educator.id;
+      educatorId = await resolveAssignableEducator(body.educatorId, auth.institutionId);
     }
 
     const cohort = await prisma.cohort.create({
@@ -79,6 +84,37 @@ cohortsRouter.post('/', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (re
     });
     await audit(req, 'cohort.create', { type: 'cohort', id: cohort.id });
     res.status(201).json({ cohort });
+  } catch (err) { next(err); }
+});
+
+const updateCohortSchema = z.object({
+  educatorId: z.string().min(1),
+});
+cohortsRouter.patch('/:id', requireAuth, requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const body = updateCohortSchema.parse(req.body);
+    const cohort = await prisma.cohort.findFirst({
+      where: { id: req.params.id as string, institutionId: auth.institutionId },
+      select: { id: true, educatorId: true },
+    });
+    if (!cohort) throw new HttpError(404, 'Cohort not found');
+
+    const educatorId = await resolveAssignableEducator(body.educatorId, auth.institutionId);
+    const updated = await prisma.cohort.update({
+      where: { id: cohort.id },
+      data: { educatorId },
+      include: {
+        educator: { select: { id: true, displayName: true } },
+        _count: { select: { members: true, assignments: true } },
+      },
+    });
+    await audit(req, 'cohort.educator.update', {
+      type: 'cohort',
+      id: cohort.id,
+      metadata: { previousEducatorId: cohort.educatorId, educatorId },
+    });
+    res.json({ cohort: updated });
   } catch (err) { next(err); }
 });
 
