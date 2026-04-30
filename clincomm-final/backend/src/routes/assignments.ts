@@ -37,6 +37,28 @@ assignmentsRouter.get('/mine', requireAuth, async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Educator/admin: list assignments for cohorts they can manage.
+assignmentsRouter.get('/', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    const assignments = await prisma.assignment.findMany({
+      where: {
+        cohort: {
+          institutionId: auth.institutionId,
+          ...(auth.role === 'EDUCATOR' ? { educatorId: auth.sub } : {}),
+        },
+      },
+      include: {
+        cohort: { select: { id: true, name: true, term: true } },
+        _count: { select: { completions: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }],
+      take: 100,
+    });
+    res.json({ assignments });
+  } catch (err) { next(err); }
+});
+
 const createAssignmentSchema = z.object({
   cohortId: z.string(),
   title: z.string().min(1),

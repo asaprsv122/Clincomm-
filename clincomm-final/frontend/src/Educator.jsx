@@ -7,7 +7,7 @@ import {
   AlertOctagon, Baby, UserX, Gamepad2, Brain, Award,
   Filter, ArrowUpRight, Check, AlertTriangle, Clock,
   Mail, ExternalLink, Menu, X as XIcon, Languages,
-  CalendarDays, Database, Loader2
+  CalendarDays, Database, Loader2, BookMarked, Plus
 } from 'lucide-react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, ResponsiveContainer,
@@ -40,6 +40,7 @@ const STRINGS = {
   nav_overview: { en: 'Overview', zh: '總覽' },
   nav_students: { en: 'Students', zh: '學生' },
   nav_scenarios: { en: 'Scenarios', zh: '情境' },
+  nav_assignments: { en: 'Assignments', zh: '作業' },
   nav_reports: { en: 'Reports', zh: '報告' },
   open_menu: { en: 'Open menu', zh: '開啟選單' },
   close_menu: { en: 'Close menu', zh: '關閉選單' },
@@ -104,6 +105,24 @@ const STRINGS = {
   col_student: { en: 'Student', zh: '學生' },
   col_avg: { en: 'Avg', zh: '平均' },
   no_students_match: { en: 'No students match', zh: '沒有符合條件的學生' },
+
+  // Assignments page
+  assignments_title: { en: 'Assignments.', zh: '作業。' },
+  assignments_sub: { en: 'Create practice assignments for a cohort and track what students should complete.', zh: '替班群建立練習作業，指定學生需要完成的情境。' },
+  new_assignment: { en: 'New assignment', zh: '新增作業' },
+  assignment_title: { en: 'Assignment title', zh: '作業名稱' },
+  assignment_instructions: { en: 'Instructions', zh: '作業說明' },
+  assignment_due_at: { en: 'Due date', zh: '截止時間' },
+  assignment_cohort: { en: 'Cohort', zh: '班群' },
+  assignment_scenarios: { en: 'Scenarios', zh: '情境' },
+  publish_now: { en: 'Publish now', zh: '立即發布' },
+  create_assignment: { en: 'Create assignment', zh: '建立作業' },
+  assignments_empty: { en: 'No assignments yet.', zh: '尚未建立作業。' },
+  assignments_created: { en: 'Assignment created.', zh: '作業已建立。' },
+  assignments_load_fail: { en: 'Failed to load assignments.', zh: '作業載入失敗。' },
+  selected_count: { en: (n) => `${n} selected`, zh: (n) => `已選 ${n} 個` },
+  status_published: { en: 'Published', zh: '已發布' },
+  status_draft: { en: 'Draft', zh: '草稿' },
 
   // Student detail
   back_to_students: { en: '← Back to students', zh: '← 返回學生列表' },
@@ -478,6 +497,8 @@ export default function App() {
             <StudentRoster onSelect={setSelectedStudent} t={t} />
           ) : view === 'scenarios' ? (
             <ScenarioAnalysis t={t} />
+          ) : view === 'assignments' ? (
+            <AssignmentsView t={t} />
           ) : view === 'reports' ? (
             <Reports t={t} />
           ) : null}
@@ -492,6 +513,7 @@ function Sidebar({ view, setView, onClose, isDesktop, institution, t, locale, se
     { id: 'overview',  icon: Home,      label: t('nav_overview') },
     { id: 'students',  icon: Users,     label: t('nav_students') },
     { id: 'scenarios', icon: BarChart3, label: t('nav_scenarios') },
+    { id: 'assignments', icon: BookMarked, label: t('nav_assignments') },
     { id: 'reports',   icon: FileText,  label: t('nav_reports') },
   ];
   const asDrawer = !isDesktop;
@@ -2092,6 +2114,216 @@ function LiveExports({ t }) {
         </div>
       </div>
     </section>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// ASSIGNMENTS
+// ─────────────────────────────────────────────────────────────
+function AssignmentsView({ t }) {
+  const [cohorts, setCohorts] = useState([]);
+  const [scenarios, setScenarios] = useState([]);
+  const [assignments, setAssignments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [form, setForm] = useState({
+    cohortId: '',
+    title: '',
+    instructions: '',
+    dueAt: '',
+    scenarioIds: [],
+    isPublished: true,
+  });
+
+  async function load() {
+    const api = window.__clincommApi;
+    if (!api) { setError(t('assignments_load_fail')); setLoading(false); return; }
+    setLoading(true);
+    setError(null);
+    try {
+      const [cohortData, scenarioData, assignmentData] = await Promise.all([
+        api.get('/api/cohorts'),
+        api.get('/api/scenarios'),
+        api.get('/api/assignments'),
+      ]);
+      const cs = cohortData.cohorts || [];
+      setCohorts(cs);
+      setScenarios(scenarioData.scenarios || []);
+      setAssignments(assignmentData.assignments || []);
+      setForm((prev) => ({ ...prev, cohortId: prev.cohortId || cs[0]?.id || '' }));
+    } catch (e) {
+      setError(e.message || t('assignments_load_fail'));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  function toggleScenario(id) {
+    setForm((prev) => ({
+      ...prev,
+      scenarioIds: prev.scenarioIds.includes(id)
+        ? prev.scenarioIds.filter((x) => x !== id)
+        : [...prev.scenarioIds, id],
+    }));
+  }
+
+  async function createAssignment() {
+    const api = window.__clincommApi;
+    if (!api) return;
+    setCreating(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.post('/api/assignments', {
+        cohortId: form.cohortId,
+        title: form.title.trim(),
+        instructions: form.instructions.trim() || undefined,
+        scenarioIds: form.scenarioIds,
+        dueAt: form.dueAt ? new Date(form.dueAt).toISOString() : null,
+        isPublished: form.isPublished,
+      });
+      setMessage(t('assignments_created'));
+      setForm((prev) => ({ ...prev, title: '', instructions: '', dueAt: '', scenarioIds: [], isPublished: true }));
+      await load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  const canCreate = form.cohortId && form.title.trim() && form.scenarioIds.length > 0;
+
+  return (
+    <div className="fade-up">
+      <section className="ed-pad-hero" style={{ background: T.white }}>
+        <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+          <h1 className="display ed-page-title" style={{ margin: 0, color: T.ink }}>{t('assignments_title')}</h1>
+          <p className="body ed-hero-sub" style={{ color: T.inkMuted, marginTop: 6 }}>{t('assignments_sub')}</p>
+        </div>
+      </section>
+
+      <section className="ed-pad-section" style={{ background: T.gray }}>
+        <div className="ed-grid-2" style={{ maxWidth: 1080, margin: '0 auto', alignItems: 'start' }}>
+          <div className="card" style={{ padding: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
+              <div style={{ width: 34, height: 34, borderRadius: 8, background: T.blueTint, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <Plus size={16} color={T.blue} />
+              </div>
+              <div className="subhead" style={{ fontSize: 16, color: T.ink }}>{t('new_assignment')}</div>
+            </div>
+
+            <FieldLabel>{t('assignment_cohort')}</FieldLabel>
+            <select value={form.cohortId} onChange={(e) => setForm({ ...form, cohortId: e.target.value })}
+              className="focus-ring"
+              style={{ width: '100%', padding: '10px 12px', background: T.gray, border: 'none', borderRadius: 8, fontSize: 13, marginBottom: 12 }}>
+              {cohorts.map((c) => <option key={c.id} value={c.id}>{c.name} / {c.term}</option>)}
+            </select>
+
+            <FieldLabel>{t('assignment_title')}</FieldLabel>
+            <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })}
+              className="focus-ring"
+              style={{ width: '100%', padding: '10px 12px', background: T.gray, border: 'none', borderRadius: 8, fontSize: 13, marginBottom: 12 }} />
+
+            <FieldLabel>{t('assignment_instructions')}</FieldLabel>
+            <textarea value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+              rows={4} className="focus-ring"
+              style={{ width: '100%', padding: 12, background: T.gray, border: 'none', borderRadius: 8, fontSize: 13, resize: 'vertical', marginBottom: 12 }} />
+
+            <FieldLabel>{t('assignment_due_at')}</FieldLabel>
+            <input type="datetime-local" value={form.dueAt} onChange={(e) => setForm({ ...form, dueAt: e.target.value })}
+              className="focus-ring"
+              style={{ width: '100%', padding: '10px 12px', background: T.gray, border: 'none', borderRadius: 8, fontSize: 13, marginBottom: 12 }} />
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 18, fontSize: 13, color: T.inkSoft }}>
+              <input type="checkbox" checked={form.isPublished} onChange={(e) => setForm({ ...form, isPublished: e.target.checked })} />
+              {t('publish_now')}
+            </label>
+
+            {message && <Notice tone="success">{message}</Notice>}
+            {error && <Notice tone="error">{error}</Notice>}
+            <button onClick={createAssignment} disabled={!canCreate || creating}
+              className="pill pill-primary focus-ring"
+              style={{ padding: '10px 18px', border: 'none', fontSize: 14, fontWeight: 500,
+                       cursor: creating ? 'wait' : 'pointer', opacity: !canCreate || creating ? 0.55 : 1 }}>
+              {creating ? '…' : t('create_assignment')}
+            </button>
+          </div>
+
+          <div className="card" style={{ padding: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+              <div className="subhead" style={{ fontSize: 16, color: T.ink }}>{t('assignment_scenarios')}</div>
+              <div className="caption" style={{ fontSize: 12, color: T.inkMuted }}>{t('selected_count', form.scenarioIds.length)}</div>
+            </div>
+            <div style={{ maxHeight: 430, overflowY: 'auto', border: `1px solid ${T.grayDark}`, borderRadius: 10 }}>
+              {scenarios.map((s) => (
+                <label key={s.id} className="row-hover"
+                  style={{ display: 'flex', gap: 10, padding: '10px 12px', borderTop: '1px solid rgba(0,0,0,0.04)', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={form.scenarioIds.includes(s.id)} onChange={() => toggleScenario(s.id)} />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="caption" style={{ fontSize: 13, color: T.ink, fontWeight: 600 }}>{s.title}</div>
+                    <div className="caption" style={{ fontSize: 11, color: T.inkMuted }}>{s.specialty} · {s.category}</div>
+                  </div>
+                </label>
+              ))}
+              {!loading && scenarios.length === 0 && (
+                <div className="caption" style={{ padding: 24, textAlign: 'center', color: T.inkMuted }}>{t('assignments_load_fail')}</div>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="ed-pad-section-last" style={{ background: T.gray }}>
+        <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid rgba(0,0,0,0.05)' }}>
+              <div className="subhead" style={{ fontSize: 16, color: T.ink }}>{t('nav_assignments')}</div>
+            </div>
+            {loading ? (
+              <div className="caption" style={{ padding: 32, color: T.inkMuted, textAlign: 'center' }}>{t('loading_cohorts')}</div>
+            ) : assignments.length === 0 ? (
+              <div className="caption" style={{ padding: 32, color: T.inkMuted, textAlign: 'center' }}>{t('assignments_empty')}</div>
+            ) : assignments.map((a) => (
+              <div key={a.id} className="row-hover"
+                style={{ padding: '14px 24px', borderTop: '1px solid rgba(0,0,0,0.05)', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 260px', minWidth: 0 }}>
+                  <div className="caption" style={{ fontSize: 14, color: T.ink, fontWeight: 600 }}>{a.title}</div>
+                  <div className="caption" style={{ fontSize: 12, color: T.inkMuted, marginTop: 2 }}>
+                    {a.cohort?.name || '—'} · {(a.scenarioIds || []).length} {t('assignment_scenarios')}
+                    {a.dueAt ? ` · ${new Date(a.dueAt).toLocaleString()}` : ''}
+                  </div>
+                </div>
+                <span style={{ padding: '3px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700,
+                               background: a.isPublished ? T.greenTint : T.gray,
+                               color: a.isPublished ? T.green : T.inkMuted }}>
+                  {a.isPublished ? t('status_published') : t('status_draft')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function FieldLabel({ children }) {
+  return <div className="caption" style={{ fontSize: 11, color: T.inkMuted, fontWeight: 600, marginBottom: 6 }}>{children}</div>;
+}
+
+function Notice({ children, tone }) {
+  const isError = tone === 'error';
+  return (
+    <div style={{ padding: '10px 12px', borderRadius: 8, marginBottom: 12, fontSize: 13,
+                  background: isError ? T.redTint : T.greenTint,
+                  color: isError ? T.red : T.green }}>
+      {children}
+    </div>
   );
 }
 
