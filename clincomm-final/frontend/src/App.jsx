@@ -5393,11 +5393,12 @@ function ArousalTimeline({ data, t }) {
 
   const width = 640;
   const height = 188;
-  const pad = { top: 14, right: 18, bottom: 36, left: 64 };
+  const pad = { top: 22, right: 42, bottom: 36, left: 64 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
   const xFor = (i) => pad.left + (points.length === 1 ? plotW / 2 : (i / (points.length - 1)) * plotW);
   const yFor = (value) => pad.top + ((100 - value) / 100) * plotH;
+  const labelYFor = (value, y) => value === 100 ? y + 10 : value === 0 ? y - 4 : y + 4;
   const coords = points.map((d, i) => ({
     ...d,
     x: xFor(i),
@@ -5417,11 +5418,12 @@ function ArousalTimeline({ data, t }) {
         <rect x={pad.left} y={pad.top} width={plotW} height={plotH} rx="8" fill="rgba(0,0,0,0.025)" />
         {bands.map((b) => {
           const y = yFor(b.value);
+          const labelY = labelYFor(b.value, y);
           return (
             <g key={b.value}>
               <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="rgba(0,0,0,0.08)" strokeDasharray={b.value === 50 ? '4 5' : undefined} />
-              <text x={pad.left - 10} y={y + 4} textAnchor="end" fontSize="11" fill={T.inkMuted}>{b.label}</text>
-              <text x={width - pad.right + 6} y={y + 4} fontSize="10" fill={T.inkFaint}>{b.value}</text>
+              <text x={pad.left - 10} y={labelY} textAnchor="end" fontSize="11" fill={T.inkMuted}>{b.label}</text>
+              <text x={width - 10} y={labelY} textAnchor="end" fontSize="10" fill={T.inkFaint}>{b.value}</text>
             </g>
           );
         })}
