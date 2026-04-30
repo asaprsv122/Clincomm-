@@ -232,6 +232,7 @@ const STRINGS = {
   analyzing_sub: { en: 'AI supervisor scoring + key moments + expert demo', zh: 'AI 督導評分、標記關鍵時刻、生成專家示範' },
   eval_failed_t: { en: 'Evaluation failed', zh: '評分失敗' },
   eval_failed_s: { en: 'The AI service is temporarily unavailable. This may be due to API quota limits or network issues. Your session has NOT been saved — you can retry or discard.', zh: 'AI 服務暫時無法使用，可能是 API 額度不足或網路問題。本場練習尚未儲存，你可以重試或放棄。' },
+  eval_failed_detail: { en: 'Error detail', zh: '錯誤細節' },
   retry_eval: { en: 'Retry evaluation', zh: '重試評分' },
   discard: { en: 'Discard session', zh: '放棄本場' },
   save_failed_t: { en: 'Not saved to school server', zh: '尚未儲存到學校伺服器' },
@@ -3585,7 +3586,7 @@ LANGUAGE RULE: The current interface language is ${outputLanguage}. Always reply
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-20250514', max_tokens: 1000, system, messages,
+      max_tokens: 1000, system, messages,
       ragScenarioId: scenario.id,
       ragSpecialty: scenario.specialty,
       ragCategory: scenario.category,
@@ -3689,7 +3690,7 @@ Scoring: 0–3 needs improvement, 4–6 adequate, 7–8 good, 9–10 excellent.`
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-20250514', max_tokens: 1000, system,
+      max_tokens: 1000, system,
       messages: [{ role: 'user', content: `Transcript:\n${transcript}` }],
       ragScenarioId: scenario.id,
       ragSpecialty: scenario.specialty,
@@ -3726,7 +3727,7 @@ Schema:
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'claude-sonnet-4-20250514', max_tokens: 2000, system,
+      max_tokens: 2000, system,
       messages: [{ role: 'user', content: `Trainee transcript:\n${traineeSummary}` }],
       ragScenarioId: scenario.id,
       ragSpecialty: scenario.specialty,
@@ -5828,7 +5829,15 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
         feedback: { strengths: ev.strengths, growth: ev.growth },
         techniquesUsed: ev.techniquesUsed || [], keyMoments: ev.keyMoments || [], expert,
       });
-    } catch { setEnding(false); setEvalError({ messages: msgList, duration: durationMin }); }
+    } catch (err) {
+      console.warn('[evaluation] failed:', err);
+      setEnding(false);
+      setEvalError({
+        messages: msgList,
+        duration: durationMin,
+        message: err?.message || String(err || 'Evaluation failed'),
+      });
+    }
   };
   const discardSession = () => { setEvalError(null); onEnd(null); };
 
@@ -5876,6 +5885,13 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
         </div>
         <div className="title" style={{ fontSize: 24, color: T.ink }}>{t('eval_failed_t')}</div>
         <div className="body" style={{ fontSize: 14, color: T.inkMuted, maxWidth: 480, textAlign: 'center' }}>{t('eval_failed_s')}</div>
+        {evalError.message && (
+          <div style={{ maxWidth: 560, width: '100%', padding: 12, borderRadius: 10, background: T.gray, color: T.inkSoft,
+                        fontSize: 12, lineHeight: 1.45, wordBreak: 'break-word' }}>
+            <div className="caption" style={{ fontSize: 11, fontWeight: 700, color: T.inkMuted, marginBottom: 4 }}>{t('eval_failed_detail')}</div>
+            {evalError.message}
+          </div>
+        )}
         <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
           <button onClick={() => runEval(evalError.messages, evalError.duration)} className="pill pill-primary focus-ring"
             style={{ padding: '10px 22px', fontSize: 14, fontWeight: 500, cursor: 'pointer' }}>{t('retry_eval')}</button>
