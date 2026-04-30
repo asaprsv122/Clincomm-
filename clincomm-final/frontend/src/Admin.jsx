@@ -38,6 +38,7 @@ const STRINGS = {
   nav_cohorts: { en: 'Cohorts', zh: '班群' },
   nav_lti: { en: 'LTI Platforms', zh: 'LTI 平台' },
   nav_llm: { en: 'AI Provider', zh: 'AI 供應商' },
+  nav_issue_reports: { en: 'Issue Reports', zh: '問題回報' },
   nav_audit: { en: 'Audit Log', zh: '稽核日誌' },
   nav_privacy: { en: 'Data Requests', zh: '資料請求' },
   sign_out: { en: 'Sign out', zh: '登出' },
@@ -251,6 +252,30 @@ const STRINGS = {
   privacy_update_error: { en: 'Could not update request.', zh: '無法更新請求狀態。' },
   privacy_fulfill_delete_error: { en: 'Could not fulfill delete request.', zh: '無法執行刪除請求。' },
 
+  // Issue reports
+  issues_title: { en: 'Issue reports.', zh: '問題回報。' },
+  issues_subtitle: { en: 'Student reports from completed practice records. Use these during pilots to identify scenarios, AI replies, scoring, or translations that need revision.', zh: '學生從已完成練習紀錄送出的回報。試用期間可用來找出需要修正的情境、AI 回覆、評分或翻譯。' },
+  issues_all_statuses: { en: 'All statuses', zh: '所有狀態' },
+  issue_status_open: { en: 'Open', zh: '未處理' },
+  issue_status_reviewed: { en: 'Reviewed', zh: '已查看' },
+  issue_status_resolved: { en: 'Resolved', zh: '已處理' },
+  issues_no_reports: { en: 'No issue reports.', zh: '目前沒有問題回報。' },
+  issue_reporter: { en: 'Reporter', zh: '回報者' },
+  issue_scenario: { en: 'Scenario', zh: '情境' },
+  issue_category: { en: 'Type', zh: '類型' },
+  issue_message: { en: 'Message', zh: '內容' },
+  issue_admin_note: { en: 'Admin note', zh: '管理員備註' },
+  issue_mark_reviewed: { en: 'Mark reviewed', zh: '標記已查看' },
+  issue_mark_resolved: { en: 'Mark resolved', zh: '標記已處理' },
+  issue_cat_scenario: { en: 'Scenario content', zh: '情境內容' },
+  issue_cat_ai_reply: { en: 'Patient reply', zh: '病人回覆' },
+  issue_cat_evaluation: { en: 'AI scoring', zh: 'AI 評分' },
+  issue_cat_technical: { en: 'Technical issue', zh: '技術問題' },
+  issue_cat_content: { en: 'Translation/text', zh: '翻譯或文字' },
+  issue_cat_other: { en: 'Other', zh: '其他' },
+  issues_load_error: { en: 'Could not load issue reports.', zh: '無法載入問題回報。' },
+  issues_update_error: { en: 'Could not update issue report.', zh: '無法更新問題回報。' },
+
   // Audit view
   audit_title: { en: 'Audit log.', zh: '稽核日誌。' },
   audit_subtitle: { en: 'Every sensitive read/write is recorded here, per institution.', zh: '每一筆敏感的讀取/寫入操作都記錄於此，依機構分類。' },
@@ -374,6 +399,7 @@ export default function Admin() {
             : view === 'lti' ? <LtiView t={t} />
             : view === 'llm' ? <LlmConfigView t={t} />
             : view === 'privacy' ? <PrivacyRequestsView t={t} />
+            : view === 'issues' ? <IssueReportsView t={t} />
             : view === 'audit' ? <AuditView t={t} />
             : null}
         </main>
@@ -393,6 +419,7 @@ function Sidebar({ view, setView, user, institution, onClose, isDesktop, onLogou
     { id: 'lti', icon: Link2, label: t('nav_lti') },
     { id: 'llm', icon: Brain, label: t('nav_llm') },
     { id: 'privacy', icon: Shield, label: t('nav_privacy') },
+    { id: 'issues', icon: AlertTriangle, label: t('nav_issue_reports') },
     { id: 'audit', icon: Activity, label: t('nav_audit') },
   ];
   const asDrawer = !isDesktop;
@@ -973,6 +1000,130 @@ function PrivacyStatusBadge({ status, t }) {
 }
 function MiniAction({ children, onClick, disabled, danger }) {
   return <button onClick={onClick} disabled={disabled} style={{ padding: '5px 9px', borderRadius: 999, border: 'none', background: danger ? T.redTint : T.gray, color: danger ? T.red : T.blueLink, fontSize: 11, fontWeight: 600, cursor: disabled ? 'wait' : 'pointer' }}>{children}</button>;
+}
+
+function issueStatusLabel(status, t) {
+  if (status === 'OPEN') return t('issue_status_open');
+  if (status === 'REVIEWED') return t('issue_status_reviewed');
+  if (status === 'RESOLVED') return t('issue_status_resolved');
+  return status;
+}
+function issueCategoryLabel(category, t) {
+  const key = `issue_cat_${category || 'other'}`;
+  const value = t(key);
+  return value === key ? (category || 'other') : value;
+}
+function IssueStatusBadge({ status, t }) {
+  const tone = status === 'RESOLVED' ? 'pass' : status === 'REVIEWED' ? 'warn' : 'fail';
+  const color = tone === 'pass' ? T.green : tone === 'warn' ? T.amber : T.red;
+  const bg = tone === 'pass' ? T.greenTint : tone === 'warn' ? T.amberTint : T.redTint;
+  return <span style={{ padding: '3px 8px', borderRadius: 999, background: bg, color, fontSize: 10, fontWeight: 700 }}>{issueStatusLabel(status, t)}</span>;
+}
+
+function IssueReportsView({ t }) {
+  const [reports, setReports] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busyId, setBusyId] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter) params.set('status', statusFilter);
+      const data = await api.get(`/api/admin/issue-reports?${params.toString()}`);
+      setReports(data.reports || []);
+    } catch (e) {
+      setError(e.message || t('issues_load_error'));
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter, t]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const updateStatus = async (id, status) => {
+    setBusyId(id);
+    setError('');
+    try {
+      await api.patch(`/api/admin/issue-reports/${id}`, { status });
+      await load();
+    } catch (e) {
+      setError(e.message || t('issues_update_error'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+          <div>
+            <div className="kicker" style={{ marginBottom: 8 }}>{t('nav_issue_reports')}</div>
+            <h1 className="display" style={{ fontSize: 32, margin: 0 }}>{t('issues_title')}</h1>
+            <p className="body" style={{ fontSize: 14, color: T.inkMuted, marginTop: 8, maxWidth: 760 }}>
+              {t('issues_subtitle')}
+            </p>
+          </div>
+          <button onClick={load} disabled={loading} className="pill pill-outline" style={{ padding: '8px 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <RefreshCw size={13} /> {t('reload')}
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ padding: '9px 14px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13, color: T.ink }}>
+            <option value="">{t('issues_all_statuses')}</option>
+            <option value="OPEN">{t('issue_status_open')}</option>
+            <option value="REVIEWED">{t('issue_status_reviewed')}</option>
+            <option value="RESOLVED">{t('issue_status_resolved')}</option>
+          </select>
+          <div style={{ alignSelf: 'center', fontSize: 12, color: T.inkMuted }}>
+            {reports.length} {t('nav_issue_reports')}
+          </div>
+        </div>
+
+        {error && <ErrorBar message={error} />}
+
+        <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: 12 }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1060 }}>
+              <thead>
+                <tr style={{ background: T.gray }}>
+                  <Th>{t('privacy_created')}</Th><Th>{t('th_status')}</Th><Th>{t('issue_reporter')}</Th><Th>{t('issue_scenario')}</Th><Th>{t('issue_category')}</Th><Th>{t('issue_message')}</Th><Th>{t('user_actions')}</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
+                ) : reports.length === 0 ? (
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('issues_no_reports')}</td></tr>
+                ) : reports.map((r) => (
+                  <tr key={r.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)', verticalAlign: 'top' }}>
+                    <Td color={T.inkMuted}>{r.createdAt ? new Date(r.createdAt).toLocaleString() : '—'}</Td>
+                    <Td><IssueStatusBadge status={r.status} t={t} /></Td>
+                    <Td><strong>{r.reporter?.displayName || '—'}</strong><br /><span style={{ color: T.inkMuted }}>{r.reporter?.studentNumber || r.reporter?.email}</span></Td>
+                    <Td><strong>{r.session?.scenarioTitle || '—'}</strong><br /><span style={{ color: T.inkMuted }}>{r.session?.scenarioId}</span></Td>
+                    <Td color={T.inkMuted}>{issueCategoryLabel(r.category, t)}</Td>
+                    <Td color={T.inkSoft}><div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.45, maxWidth: 360 }}>{r.body}</div></Td>
+                    <Td>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {r.status === 'OPEN' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'REVIEWED')}>{t('issue_mark_reviewed')}</MiniAction>}
+                        {r.status !== 'RESOLVED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'RESOLVED')}>{t('issue_mark_resolved')}</MiniAction>}
+                      </div>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 // ─────────────────────────────────────────────────────────────

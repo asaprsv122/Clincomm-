@@ -199,6 +199,20 @@ const STRINGS = {
   no_recorded_sub: { en: 'Pick a scenario from the library to begin your first practice.', zh: '從情境庫挑一個開始你的第一次練習' },
   back_to_history: { en: 'Back to history', zh: '返回記錄列表' },
   retry_scenario: { en: 'Retry this scenario', zh: '再試一次' },
+  issue_report_title: { en: 'Report a problem with this scenario', zh: '回報此情境的問題' },
+  issue_report_sub: { en: 'Tell the course team what felt wrong, confusing, or worth improving.', zh: '告訴課程團隊哪裡不合理、容易困惑，或需要改進。' },
+  issue_report_category: { en: 'Type', zh: '類型' },
+  issue_report_message: { en: 'What should we fix?', zh: '需要修改什麼？' },
+  issue_report_placeholder: { en: 'Example: the patient response did not match my question, the score felt unfair, or the scenario details need correction.', zh: '例如：病人回覆沒有接上我的問題、評分不合理，或情境內容需要修正。' },
+  issue_report_submit: { en: 'Send report', zh: '送出回報' },
+  issue_report_sent: { en: 'Report sent to administrators.', zh: '已送出給管理員。' },
+  issue_report_failed: { en: 'Could not send report. Please try again.', zh: '無法送出回報，請再試一次。' },
+  issue_cat_scenario: { en: 'Scenario content', zh: '情境內容' },
+  issue_cat_ai_reply: { en: 'Patient reply', zh: '病人回覆' },
+  issue_cat_evaluation: { en: 'AI scoring', zh: 'AI 評分' },
+  issue_cat_technical: { en: 'Technical issue', zh: '技術問題' },
+  issue_cat_content: { en: 'Translation/text', zh: '翻譯或文字' },
+  issue_cat_other: { en: 'Other', zh: '其他' },
   score_empathy: { en: 'Empathy', zh: '同理' },
   score_tech: { en: 'Technique', zh: '技巧' },
   score_safety: { en: 'Safety', zh: '安全' },
@@ -5372,6 +5386,9 @@ function RecordDetail({ t, record, onBack, onRetry, onRetrySave }) {
               )}
             </div>
           )}
+          {!record.persistStatus && record.id && (
+            <IssueReportPanel record={record} t={t} />
+          )}
           {record.scores && revealedScores && (
             <div className="grid-4" style={{ gap: 10, marginBottom: 28 }}>
               <ScoreCell label={t('score_empathy')} value={revealedScores.empathy} />
@@ -5497,6 +5514,90 @@ function RecordDetail({ t, record, onBack, onRetry, onRetrySave }) {
           )}
         </div>
       </section>
+    </div>
+  );
+}
+
+function IssueReportPanel({ record, t }) {
+  const [open, setOpen] = useState(false);
+  const [category, setCategory] = useState('ai_reply');
+  const [body, setBody] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
+
+  const options = [
+    ['scenario', t('issue_cat_scenario')],
+    ['ai_reply', t('issue_cat_ai_reply')],
+    ['evaluation', t('issue_cat_evaluation')],
+    ['technical', t('issue_cat_technical')],
+    ['content', t('issue_cat_content')],
+    ['other', t('issue_cat_other')],
+  ];
+
+  async function submit(e) {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    setSent(false);
+    try {
+      await getApi().post(`/api/sessions/${record.id}/issue-reports`, { category, body: body.trim() });
+      setSent(true);
+      setOpen(false);
+      setBody('');
+    } catch (err) {
+      setError(err?.message || t('issue_report_failed'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="card-soft" style={{ padding: 16, marginBottom: 20 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+            <AlertTriangle size={14} color={T.amber} />
+            <div className="subhead" style={{ fontSize: 14, color: T.ink }}>{t('issue_report_title')}</div>
+          </div>
+          <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45 }}>{t('issue_report_sub')}</div>
+        </div>
+        <button onClick={() => setOpen(!open)} className="pill pill-outline focus-ring"
+          style={{ padding: '7px 14px', fontSize: 13, cursor: 'pointer' }}>
+          {t('issue_report_submit')}
+        </button>
+      </div>
+
+      {sent && <div style={{ marginTop: 10, padding: 10, borderRadius: 10, background: T.greenTint, color: T.green, fontSize: 12 }}>{t('issue_report_sent')}</div>}
+      {error && <div style={{ marginTop: 10, padding: 10, borderRadius: 10, background: 'rgba(198,40,40,0.10)', color: T.red, fontSize: 12 }}>{error}</div>}
+
+      {open && (
+        <form onSubmit={submit} style={{ marginTop: 14, display: 'grid', gap: 10 }}>
+          <label>
+            <span className="caption" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: T.ink, marginBottom: 6 }}>{t('issue_report_category')}</span>
+            <select value={category} onChange={(e) => setCategory(e.target.value)}
+              style={{ width: '100%', padding: '10px 12px', border: 'none', borderRadius: 10, background: T.white, color: T.ink, fontSize: 13 }}>
+              {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label>
+            <span className="caption" style={{ display: 'block', fontSize: 12, fontWeight: 600, color: T.ink, marginBottom: 6 }}>{t('issue_report_message')}</span>
+            <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={4000}
+              placeholder={t('issue_report_placeholder')}
+              style={{ width: '100%', padding: '10px 12px', border: 'none', borderRadius: 10, background: T.white, color: T.ink, fontSize: 13, resize: 'vertical', lineHeight: 1.45 }} />
+          </label>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button type="button" onClick={() => setOpen(false)} className="pill focus-ring"
+              style={{ padding: '8px 14px', border: 'none', background: T.white, color: T.inkSoft, cursor: 'pointer', fontSize: 13 }}>
+              {t('cancel')}
+            </button>
+            <button type="submit" disabled={submitting || body.trim().length < 5} className="pill pill-primary focus-ring"
+              style={{ padding: '8px 16px', fontSize: 13, fontWeight: 600, cursor: submitting ? 'wait' : 'pointer' }}>
+              {submitting ? t('saving') : t('issue_report_submit')}
+            </button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

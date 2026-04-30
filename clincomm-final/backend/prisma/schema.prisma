@@ -52,6 +52,7 @@ model Institution {
   ragChunks    RagChunk[]
   ragUsageLogs RagUsageLog[]
   dataRequests DataRequest[]
+  issueReports SessionIssueReport[]
 }
 
 // ─────────── IDENTITY + RBAC ───────────
@@ -96,6 +97,8 @@ model User {
   dataRequestsSubmitted DataRequest[] @relation("DataRequestRequester")
   dataRequestsTargeted  DataRequest[] @relation("DataRequestTarget")
   dataRequestsFulfilled DataRequest[] @relation("DataRequestFulfilledBy")
+  issueReportsSubmitted SessionIssueReport[] @relation("IssueReportReporter")
+  issueReportsReviewed  SessionIssueReport[] @relation("IssueReportReviewer")
 
   // Unique within an institution
   @@unique([institutionId, email])
@@ -211,6 +214,7 @@ model Session {
   updatedAt      DateTime       @updatedAt
 
   reviews        Review[]
+  issueReports   SessionIssueReport[]
 
   @@index([userId, completedAt])
   @@index([scenarioId])
@@ -313,6 +317,12 @@ enum DataRequestStatus {
   CANCELLED
 }
 
+enum IssueReportStatus {
+  OPEN
+  REVIEWED
+  RESOLVED
+}
+
 model DataRequest {
   id             String            @id @default(cuid())
   institutionId  String
@@ -339,6 +349,34 @@ model DataRequest {
   @@index([institutionId, status, createdAt])
   @@index([targetUserId, createdAt])
   @@index([requesterId, createdAt])
+}
+
+model SessionIssueReport {
+  id             String            @id @default(cuid())
+  institutionId  String
+  institution    Institution       @relation(fields: [institutionId], references: [id], onDelete: Cascade)
+
+  sessionId      String
+  session        Session           @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  reporterId     String
+  reporter       User              @relation("IssueReportReporter", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  category       String            @default("general")
+  body           String            @db.Text
+  status         IssueReportStatus @default(OPEN)
+  adminNote      String?           @db.Text
+
+  reviewedById   String?
+  reviewedBy     User?             @relation("IssueReportReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt     DateTime?
+
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([institutionId, status, createdAt])
+  @@index([sessionId, createdAt])
+  @@index([reporterId, createdAt])
 }
 
 model RagSource {

@@ -168,7 +168,7 @@ privacyRouter.get('/requests/:id/export.json', async (req, res, next) => {
       throw new HttpError(403, 'Students may only export their own data', 'forbidden');
     }
 
-    const [user, sessions, assignmentCompletions] = await Promise.all([
+    const [user, sessions, assignmentCompletions, issueReports] = await Promise.all([
       findInstitutionUser(auth.institutionId, targetUserId),
       prisma.session.findMany({
         where: { userId: targetUserId },
@@ -185,6 +185,13 @@ privacyRouter.get('/requests/:id/export.json', async (req, res, next) => {
         orderBy: { updatedAt: 'desc' },
         include: { assignment: { select: { id: true, title: true, dueAt: true, cohortId: true } } },
       }),
+      prisma.sessionIssueReport.findMany({
+        where: { reporterId: targetUserId, institutionId: auth.institutionId },
+        orderBy: { createdAt: 'desc' },
+        include: {
+          session: { select: { id: true, scenarioId: true, scenarioTitle: true, completedAt: true } },
+        },
+      }),
     ]);
     if (!user) throw new HttpError(404, 'Target user not found');
 
@@ -198,8 +205,9 @@ privacyRouter.get('/requests/:id/export.json', async (req, res, next) => {
       user,
       sessions,
       assignmentCompletions,
+      issueReports,
       notes: [
-        'This export includes ClinComm practice records, AI feedback, faculty review status, and educator comments visible in this tenant.',
+        'This export includes ClinComm practice records, AI feedback, faculty review status, educator comments, and issue reports visible in this tenant.',
         'Audit logs are retained separately for institutional security/compliance and are not included in student self-service exports.',
       ],
     });

@@ -89,6 +89,11 @@ const createSessionSchema = z.object({
   completedAt: z.string().datetime().optional(),
 });
 
+const issueReportSchema = z.object({
+  category: z.enum(['scenario', 'ai_reply', 'evaluation', 'technical', 'content', 'other']).default('other'),
+  body: z.string().trim().min(5).max(4000),
+});
+
 function initialFacultyReviewStatus(scores: { overall?: number | null; safety?: number | null }): 'PENDING' | 'FLAGGED' {
   // School pilots should surface likely high-value review work immediately.
   // Keep this conservative: do not change scores, only queue faculty attention.
@@ -253,6 +258,46 @@ sessionsRouter.get('/:id', requireAuth, async (req, res, next) => {
       await audit(req, 'session.read.other', { type: 'session', id: session.id });
     }
     res.json({ session });
+  } catch (err) { next(err); }
+});
+
+sessionsRouter.post('/:id/issue-reports', requireAuth, async (req, res, next) => {
+  try {
+    const auth = req.auth!;
+    if (auth.role !== 'STUDENT') {
+      throw new HttpError(403, 'Only students can report practice issues');
+    }
+    const body = issueReportSchema.parse(req.body || {});
+    const session = await prisma.session.findFirst({
+      where: {
+        id: req.params.id as string,
+        userId: auth.sub,
+        user: { institutionId: auth.institutionId },
+      },
+      select: { id: true, scenarioId: true, scenarioTitle: true },
+    });
+    if (!session) throw new HttpError(404, 'Session not found');
+
+    const report = await prisma.sessionIssueReport.create({
+      data: {
+        institutionId: auth.institutionId,
+        sessionId: session.id,
+        reporterId: auth.sub,
+        category: body.category,
+        body: body.body,
+      },
+      include: {
+        session: { select: { id: true, scenarioId: true, scenarioTitle: true, completedAt: true } },
+        reporter: { select: { id: true, displayName: true, email: true, studentNumber: true } },
+      },
+    });
+
+    await audit(req, 'session.issueReport.create', {
+      type: 'sessionIssueReport',
+      id: report.id,
+      metadata: { sessionId: session.id, scenarioId: session.scenarioId, category: report.category },
+    });
+    res.status(201).json({ report });
   } catch (err) { next(err); }
 });
 

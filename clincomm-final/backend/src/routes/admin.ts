@@ -251,6 +251,84 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
 });
 
 // ─────────── Users ───────────
+const issueReportStatusSchema = z.enum(['OPEN', 'REVIEWED', 'RESOLVED']);
+
+function issueReportInclude() {
+  return {
+    session: {
+      select: {
+        id: true,
+        scenarioId: true,
+        scenarioTitle: true,
+        scenarioCategory: true,
+        completedAt: true,
+        scoreOverall: true,
+      },
+    },
+    reporter: {
+      select: { id: true, displayName: true, email: true, studentNumber: true },
+    },
+    reviewedBy: {
+      select: { id: true, displayName: true, role: true },
+    },
+  } as const;
+}
+
+adminRouter.get('/issue-reports', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const status = typeof req.query.status === 'string' && req.query.status
+      ? issueReportStatusSchema.parse(req.query.status)
+      : undefined;
+    const limit = z.coerce.number().int().min(1).max(200).catch(100).parse(req.query.limit);
+    const reports = await prisma.sessionIssueReport.findMany({
+      where: {
+        institutionId: req.auth!.institutionId,
+        ...(status ? { status } : {}),
+      },
+      include: issueReportInclude(),
+      orderBy: { createdAt: 'desc' },
+      take: limit,
+    });
+    await audit(req, 'admin.issueReport.list', { type: 'institution', id: req.auth!.institutionId, metadata: { status: status || 'ALL' } });
+    res.json({ reports });
+  } catch (err) { next(err); }
+});
+
+adminRouter.patch('/issue-reports/:id', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const body = z.object({
+      status: issueReportStatusSchema.optional(),
+      adminNote: z.string().max(4000).nullable().optional(),
+    }).parse(req.body || {});
+    if (!body.status && body.adminNote === undefined) {
+      throw new HttpError(400, 'No issue report changes provided');
+    }
+
+    const existing = await prisma.sessionIssueReport.findFirst({
+      where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
+    });
+    if (!existing) throw new HttpError(404, 'Issue report not found');
+
+    const report = await prisma.sessionIssueReport.update({
+      where: { id: existing.id },
+      data: {
+        ...(body.status ? { status: body.status } : {}),
+        ...(body.adminNote !== undefined ? { adminNote: body.adminNote || null } : {}),
+        ...(body.status && body.status !== 'OPEN'
+          ? { reviewedById: req.auth!.sub, reviewedAt: new Date() }
+          : {}),
+      },
+      include: issueReportInclude(),
+    });
+    await audit(req, 'admin.issueReport.update', {
+      type: 'sessionIssueReport',
+      id: report.id,
+      metadata: { from: existing.status, to: report.status, changedFields: Object.keys(body) },
+    });
+    res.json({ report });
+  } catch (err) { next(err); }
+});
+
 adminRouter.get('/users', requireRole('ADMIN'), async (req, res, next) => {
   try {
     const { role, q, cursor } = req.query as Record<string, string>;
