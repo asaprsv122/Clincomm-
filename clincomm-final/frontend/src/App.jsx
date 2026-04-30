@@ -222,6 +222,9 @@ const STRINGS = {
   end_confirm: { en: 'End this session and send to AI supervisor for evaluation?', zh: '結束本場練習並送交 AI 督導評分?' },
   end_short: { en: 'The session is quite short. End anyway?', zh: '對話還很短,確定要結束嗎?' },
   session_started: { en: 'Session started · Respond as you would in a real encounter', zh: '練習開始 · 以對話方式回應患者' },
+  ai_reply_failed_t: { en: 'AI reply failed', zh: 'AI 回覆失敗' },
+  ai_reply_failed_s: { en: 'This was a system/API issue, not a patient silence. Please retry the AI reply.', zh: '這是系統或 API 暫時失敗，不是病人的沉默反應。請重試 AI 回覆。' },
+  retry_ai_reply: { en: 'Retry AI reply', zh: '重試 AI 回覆' },
   say_something: { en: 'Say something…', zh: '說點什麼…' },
   hold_to_speak: { en: 'Hold to speak', zh: '按住說話' },
   listening: { en: 'Listening…', zh: '聆聽中…' },
@@ -5620,6 +5623,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
   const [elapsed, setElapsed] = useState(0);
   const [showConfirm, setShowConfirm] = useState(false);
   const [evalError, setEvalError] = useState(null);
+  const [replyError, setReplyError] = useState(null);
   const [listening, setListening] = useState(false);
   const [micWarn, setMicWarn] = useState(false);
   const [arousal, setArousal] = useState(scenario.baselineArousal);
@@ -5706,6 +5710,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     let cancelled = false;
     (async () => {
       setWaiting(true);
+      setReplyError(null);
       try {
         const { reply, arousal: newAr } = await getPatientReply(scenario, [
           { role: 'user', text: '(Clinical setting — the clinician has just entered. Respond in character as the patient, giving your first line or how you present, consistent with the scenario background.)' },
@@ -5720,10 +5725,11 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
         setMessages([{ role: 'patient', text: reply, arousal: newAr }]);
         setOpened(true);
         setTimeout(() => inputRef.current?.focus(), 100);
-      } catch {
+      } catch (err) {
         if (cancelled) return;
+        console.warn('[patient-reply] opening failed:', err);
         setWaiting(false);
-        setMessages([{ role: 'patient', text: '(The patient looks at you silently.)', arousal: scenario.baselineArousal }]);
+        setReplyError({ phase: 'opening' });
         setOpened(true);
       }
     })();
@@ -5746,9 +5752,9 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
 
   const send = async () => {
     const text = input.trim();
-    if (!text || waiting) return;
+    if (!text || waiting || replyError) return;
     const next = [...messages, { role: 'user', text }];
-    setMessages(next); setInput(''); setWaiting(true);
+    setMessages(next); setInput(''); setReplyError(null); setWaiting(true);
     try {
       const { reply, arousal: newAr } = await getPatientReply(scenario, next, arousal);
       setWaiting(false);
@@ -5757,9 +5763,40 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
       if (voiceEnabled) speakText(reply, scenario.voice);
       await typeOut(reply);
       setMessages([...next, { role: 'patient', text: reply, arousal: newAr }]);
-    } catch {
+    } catch (err) {
+      console.warn('[patient-reply] turn failed:', err);
       setWaiting(false);
-      setMessages([...next, { role: 'patient', text: '(silence)', arousal }]);
+      setReplyError({ phase: 'turn' });
+    }
+  };
+
+  const retryPatientReply = async () => {
+    if (waiting || !replyError) return;
+    const isOpening = replyError.phase === 'opening' || messages.length === 0;
+    const history = isOpening
+      ? [{ role: 'user', text: '(Clinical setting - the clinician has just entered. Respond in character as the patient, giving your first line or how you present, consistent with the scenario background.)' }]
+      : messages;
+    const baseArousal = isOpening ? scenario.baselineArousal : arousal;
+    setReplyError(null);
+    setWaiting(true);
+    try {
+      const { reply, arousal: newAr } = await getPatientReply(scenario, history, baseArousal);
+      setWaiting(false);
+      setArousal(newAr);
+      setStatusText(arousalStatusText(newAr, scenario));
+      if (voiceEnabled) speakText(reply, scenario.voice);
+      await typeOut(reply);
+      if (isOpening) {
+        setMessages([{ role: 'patient', text: reply, arousal: newAr }]);
+      } else {
+        setMessages([...messages, { role: 'patient', text: reply, arousal: newAr }]);
+      }
+      setOpened(true);
+      setTimeout(() => inputRef.current?.focus(), 100);
+    } catch (err) {
+      console.warn('[patient-reply] retry failed:', err);
+      setWaiting(false);
+      setReplyError({ phase: isOpening ? 'opening' : 'turn' });
     }
   };
 
@@ -5947,6 +5984,22 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
                 </div>
               </div>
             )}
+            {replyError && !waiting && (
+              <div className="fade-up" style={{ margin: '12px auto 6px', maxWidth: 520, padding: 14, borderRadius: 14,
+                            background: T.amberTint, border: `1px solid rgba(184,115,14,0.22)`, color: T.ink }}>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+                  <AlertTriangle size={18} color={T.amber} style={{ flexShrink: 0, marginTop: 1 }} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="caption" style={{ fontSize: 13, fontWeight: 700, color: T.ink, marginBottom: 3 }}>{t('ai_reply_failed_t')}</div>
+                    <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45 }}>{t('ai_reply_failed_s')}</div>
+                    <button type="button" onClick={retryPatientReply} className="pill pill-primary focus-ring"
+                      style={{ marginTop: 10, padding: '7px 14px', border: 'none', fontSize: 13, fontWeight: 500, cursor: 'pointer' }}>
+                      {t('retry_ai_reply')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
         <aside className="sess-case-aside">
@@ -5969,11 +6022,11 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
                 onTouchStart={(e) => { e.preventDefault(); startListening(); }}
                 onTouchEnd={(e) => { e.preventDefault(); stopListening(); }}
                 className={`focus-ring ${listening ? 'pulse-ring' : ''}`}
-                disabled={waiting || !rec.supported}
+                disabled={waiting || Boolean(replyError) || !rec.supported}
                 style={{ width: 36, height: 36, borderRadius: '50%',
-                         background: listening ? T.red : (rec.supported ? T.gray : T.grayDark),
+                         background: listening ? T.red : (rec.supported && !replyError ? T.gray : T.grayDark),
                          color: listening ? T.white : T.ink,
-                         border: 'none', cursor: rec.supported ? 'pointer' : 'default',
+                         border: 'none', cursor: rec.supported && !replyError ? 'pointer' : 'default',
                          display: 'flex', alignItems: 'center', justifyContent: 'center',
                          flexShrink: 0, transition: 'background 150ms',
                          opacity: rec.supported ? 1 : 0.5, position: 'relative' }}
@@ -5986,14 +6039,16 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
               onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
               placeholder={listening ? t('listening') : t('say_something')} rows={1}
               className="focus-ring"
+              disabled={waiting || Boolean(replyError)}
               style={{ flex: 1, padding: '10px 16px', background: T.gray, border: 'none', borderRadius: 20,
                        fontSize: 15, color: T.ink, outline: 'none',
-                       resize: 'none', maxHeight: 120, lineHeight: 1.4 }} />
-            <button onClick={send} disabled={!input.trim() || waiting} className="focus-ring"
+                       resize: 'none', maxHeight: 120, lineHeight: 1.4,
+                       opacity: replyError ? 0.65 : 1 }} />
+            <button onClick={send} disabled={!input.trim() || waiting || Boolean(replyError)} className="focus-ring"
               style={{ width: 36, height: 36, borderRadius: '50%',
-                       background: (!input.trim() || waiting) ? T.grayDark : T.blue,
+                       background: (!input.trim() || waiting || replyError) ? T.grayDark : T.blue,
                        color: T.white, border: 'none',
-                       cursor: (!input.trim() || waiting) ? 'default' : 'pointer',
+                       cursor: (!input.trim() || waiting || replyError) ? 'default' : 'pointer',
                        display: 'flex', alignItems: 'center', justifyContent: 'center',
                        flexShrink: 0, transition: 'background 150ms' }}>
               <ArrowUpRight size={18} strokeWidth={2.5} />
