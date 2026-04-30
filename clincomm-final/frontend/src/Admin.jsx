@@ -224,6 +224,33 @@ const STRINGS = {
   readiness_scenarios: { en: 'Scenarios', zh: '情境' },
   readiness_error: { en: 'Could not load readiness checklist.', zh: '無法載入試用準備檢查表。' },
 
+  // Privacy requests
+  privacy_title: { en: 'Student data requests.', zh: '學生資料請求。' },
+  privacy_subtitle: { en: 'Track student export/delete requests. Fulfillment is audited and scoped to this institution.', zh: '追蹤學生資料匯出或刪除請求；處理過程會留下稽核紀錄，且只限本機構範圍。' },
+  privacy_all_statuses: { en: 'All statuses', zh: '所有狀態' },
+  privacy_request_count: { en: (n) => `${n} request(s)`, zh: (n) => `${n} 筆請求` },
+  privacy_created: { en: 'Created', zh: '建立時間' },
+  privacy_type: { en: 'Type', zh: '類型' },
+  privacy_requester: { en: 'Requester', zh: '申請者' },
+  privacy_message: { en: 'Message', zh: '訊息' },
+  privacy_no_requests: { en: 'No data requests.', zh: '目前沒有資料請求。' },
+  privacy_status_requested: { en: 'Requested', zh: '已申請' },
+  privacy_status_in_review: { en: 'In review', zh: '審核中' },
+  privacy_status_completed: { en: 'Completed', zh: '已完成' },
+  privacy_status_rejected: { en: 'Rejected', zh: '已拒絕' },
+  privacy_status_cancelled: { en: 'Cancelled', zh: '已取消' },
+  privacy_type_export: { en: 'Export', zh: '匯出' },
+  privacy_type_delete: { en: 'Delete', zh: '刪除' },
+  privacy_action_review: { en: 'Review', zh: '審核' },
+  privacy_action_download: { en: 'Download', zh: '下載' },
+  privacy_action_fulfill_delete: { en: 'Fulfill delete', zh: '執行刪除' },
+  privacy_action_reject: { en: 'Reject', zh: '拒絕' },
+  privacy_action_cancel: { en: 'Cancel', zh: '取消' },
+  privacy_delete_confirm: { en: (name) => `Delete ClinComm practice records for ${name}? This keeps the account and audit logs but removes sessions and assignment completions.`, zh: (name) => `確定刪除 ${name} 的 ClinComm 練習紀錄？帳號與稽核紀錄會保留，但練習場次與作業完成紀錄會被移除。` },
+  privacy_load_error: { en: 'Could not load data requests.', zh: '無法載入資料請求。' },
+  privacy_update_error: { en: 'Could not update request.', zh: '無法更新請求狀態。' },
+  privacy_fulfill_delete_error: { en: 'Could not fulfill delete request.', zh: '無法執行刪除請求。' },
+
   // Audit view
   audit_title: { en: 'Audit log.', zh: '稽核日誌。' },
   audit_subtitle: { en: 'Every sensitive read/write is recorded here, per institution.', zh: '每一筆敏感的讀取/寫入操作都記錄於此，依機構分類。' },
@@ -809,11 +836,11 @@ function PrivacyRequestsView({ t }) {
       const data = await api.get(`/api/privacy/requests?${params.toString()}`);
       setRequests(data.requests || []);
     } catch (e) {
-      setError(e.message || 'Could not load data requests.');
+      setError(e.message || t('privacy_load_error'));
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, t]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -823,23 +850,21 @@ function PrivacyRequestsView({ t }) {
       await api.patch(`/api/privacy/requests/${id}/status`, { status });
       await load();
     } catch (e) {
-      setError(e.message || 'Could not update request.');
+      setError(e.message || t('privacy_update_error'));
     } finally {
       setBusyId('');
     }
   };
 
   const fulfillDelete = async (request) => {
-    const ok = window.confirm(
-      `Delete ClinComm practice records for ${request.targetUser?.displayName || request.targetUser?.email}? This keeps the account and audit logs but removes sessions and assignment completions.`
-    );
+    const ok = window.confirm(t('privacy_delete_confirm', request.targetUser?.displayName || request.targetUser?.email || request.id));
     if (!ok) return;
     setBusyId(request.id);
     try {
       await api.post(`/api/privacy/requests/${request.id}/fulfill-delete`, { confirm: 'DELETE_PRACTICE_DATA' });
       await load();
     } catch (e) {
-      setError(e.message || 'Could not fulfill delete request.');
+      setError(e.message || t('privacy_fulfill_delete_error'));
     } finally {
       setBusyId('');
     }
@@ -851,9 +876,9 @@ function PrivacyRequestsView({ t }) {
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
           <div>
             <div className="kicker" style={{ marginBottom: 8 }}>{t('nav_privacy')}</div>
-            <h1 className="display" style={{ fontSize: 32, margin: 0 }}>Student data requests.</h1>
+            <h1 className="display" style={{ fontSize: 32, margin: 0 }}>{t('privacy_title')}</h1>
             <p className="body" style={{ fontSize: 14, color: T.inkMuted, marginTop: 8, maxWidth: 680 }}>
-              Track student export/delete requests. Fulfillment is audited and scoped to this institution.
+              {t('privacy_subtitle')}
             </p>
           </div>
           <button onClick={load} disabled={loading} className="pill pill-outline" style={{ padding: '8px 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -864,15 +889,15 @@ function PrivacyRequestsView({ t }) {
         <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
             style={{ padding: '9px 14px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13, color: T.ink }}>
-            <option value="">All statuses</option>
-            <option value="REQUESTED">Requested</option>
-            <option value="IN_REVIEW">In review</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="REJECTED">Rejected</option>
-            <option value="CANCELLED">Cancelled</option>
+            <option value="">{t('privacy_all_statuses')}</option>
+            <option value="REQUESTED">{t('privacy_status_requested')}</option>
+            <option value="IN_REVIEW">{t('privacy_status_in_review')}</option>
+            <option value="COMPLETED">{t('privacy_status_completed')}</option>
+            <option value="REJECTED">{t('privacy_status_rejected')}</option>
+            <option value="CANCELLED">{t('privacy_status_cancelled')}</option>
           </select>
           <div style={{ alignSelf: 'center', fontSize: 12, color: T.inkMuted }}>
-            {requests.length} request(s)
+            {t('privacy_request_count', requests.length)}
           </div>
         </div>
 
@@ -883,29 +908,29 @@ function PrivacyRequestsView({ t }) {
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}>
               <thead>
                 <tr style={{ background: T.gray }}>
-                  <Th>Created</Th><Th>Type</Th><Th>Status</Th><Th>Student</Th><Th>Requester</Th><Th>Message</Th><Th>Actions</Th>
+                  <Th>{t('privacy_created')}</Th><Th>{t('privacy_type')}</Th><Th>{t('th_status')}</Th><Th>{t('role_student')}</Th><Th>{t('privacy_requester')}</Th><Th>{t('privacy_message')}</Th><Th>{t('user_actions')}</Th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
                 ) : requests.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>No data requests.</td></tr>
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('privacy_no_requests')}</td></tr>
                 ) : requests.map((r) => (
                   <tr key={r.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)' }}>
                     <Td color={T.inkMuted}>{r.createdAt ? new Date(r.createdAt).toLocaleString() : '—'}</Td>
-                    <Td><PrivacyTypeBadge type={r.type} /></Td>
-                    <Td><PrivacyStatusBadge status={r.status} /></Td>
+                    <Td><PrivacyTypeBadge type={r.type} t={t} /></Td>
+                    <Td><PrivacyStatusBadge status={r.status} t={t} /></Td>
                     <Td><strong>{r.targetUser?.displayName || '—'}</strong><br /><span style={{ color: T.inkMuted }}>{r.targetUser?.email}</span></Td>
-                    <Td>{r.requester?.displayName || '—'}<br /><span style={{ color: T.inkMuted }}>{r.requester?.role}</span></Td>
+                    <Td>{r.requester?.displayName || '—'}<br /><span style={{ color: T.inkMuted }}>{privacyRoleLabel(r.requester?.role, t)}</span></Td>
                     <Td color={T.inkMuted}>{r.message || r.adminNote || '—'}</Td>
                     <Td>
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {r.status === 'REQUESTED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'IN_REVIEW')}>Review</MiniAction>}
-                        {r.type === 'EXPORT' && <MiniAction disabled={busyId === r.id} onClick={() => api.download(`/api/privacy/requests/${r.id}/export.json`, `clincomm-data-${r.targetUser?.id || r.id}.json`)}>Download</MiniAction>}
-                        {r.type === 'DELETE' && r.status !== 'COMPLETED' && <MiniAction danger disabled={busyId === r.id} onClick={() => fulfillDelete(r)}>Fulfill delete</MiniAction>}
-                        {r.status !== 'COMPLETED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'REJECTED')}>Reject</MiniAction>}
-                        {r.status !== 'COMPLETED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'CANCELLED')}>Cancel</MiniAction>}
+                        {r.status === 'REQUESTED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'IN_REVIEW')}>{t('privacy_action_review')}</MiniAction>}
+                        {r.type === 'EXPORT' && <MiniAction disabled={busyId === r.id} onClick={() => api.download(`/api/privacy/requests/${r.id}/export.json`, `clincomm-data-${r.targetUser?.id || r.id}.json`)}>{t('privacy_action_download')}</MiniAction>}
+                        {r.type === 'DELETE' && r.status !== 'COMPLETED' && <MiniAction danger disabled={busyId === r.id} onClick={() => fulfillDelete(r)}>{t('privacy_action_fulfill_delete')}</MiniAction>}
+                        {r.status !== 'COMPLETED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'REJECTED')}>{t('privacy_action_reject')}</MiniAction>}
+                        {r.status !== 'COMPLETED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'CANCELLED')}>{t('privacy_action_cancel')}</MiniAction>}
                       </div>
                     </Td>
                   </tr>
@@ -919,15 +944,32 @@ function PrivacyRequestsView({ t }) {
   );
 }
 
-function PrivacyTypeBadge({ type }) {
-  const isDelete = type === 'DELETE';
-  return <span style={{ padding: '3px 8px', borderRadius: 999, background: isDelete ? T.redTint : T.blueTint, color: isDelete ? T.red : T.blue, fontSize: 10, fontWeight: 700 }}>{type}</span>;
+function privacyRoleLabel(role, t) {
+  if (role === 'ADMIN') return t('role_admin');
+  if (role === 'EDUCATOR') return t('role_educator');
+  if (role === 'STUDENT') return t('role_student');
+  return role || '—';
 }
-function PrivacyStatusBadge({ status }) {
+
+function privacyStatusLabel(status, t) {
+  if (status === 'REQUESTED') return t('privacy_status_requested');
+  if (status === 'IN_REVIEW') return t('privacy_status_in_review');
+  if (status === 'COMPLETED') return t('privacy_status_completed');
+  if (status === 'REJECTED') return t('privacy_status_rejected');
+  if (status === 'CANCELLED') return t('privacy_status_cancelled');
+  return status;
+}
+
+function PrivacyTypeBadge({ type, t }) {
+  const isDelete = type === 'DELETE';
+  const label = isDelete ? t('privacy_type_delete') : t('privacy_type_export');
+  return <span style={{ padding: '3px 8px', borderRadius: 999, background: isDelete ? T.redTint : T.blueTint, color: isDelete ? T.red : T.blue, fontSize: 10, fontWeight: 700 }}>{label}</span>;
+}
+function PrivacyStatusBadge({ status, t }) {
   const tone = status === 'COMPLETED' ? 'pass' : status === 'REQUESTED' || status === 'IN_REVIEW' ? 'warn' : 'neutral';
   const color = tone === 'pass' ? T.green : tone === 'warn' ? T.amber : T.inkMuted;
   const bg = tone === 'pass' ? T.greenTint : tone === 'warn' ? T.amberTint : T.gray;
-  return <span style={{ padding: '3px 8px', borderRadius: 999, background: bg, color, fontSize: 10, fontWeight: 700 }}>{status}</span>;
+  return <span style={{ padding: '3px 8px', borderRadius: 999, background: bg, color, fontSize: 10, fontWeight: 700 }}>{privacyStatusLabel(status, t)}</span>;
 }
 function MiniAction({ children, onClick, disabled, danger }) {
   return <button onClick={onClick} disabled={disabled} style={{ padding: '5px 9px', borderRadius: 999, border: 'none', background: danger ? T.redTint : T.gray, color: danger ? T.red : T.blueLink, fontSize: 11, fontWeight: 600, cursor: disabled ? 'wait' : 'pointer' }}>{children}</button>;
