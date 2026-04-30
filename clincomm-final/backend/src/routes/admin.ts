@@ -499,6 +499,106 @@ adminRouter.patch('/users/:id', requireRole('ADMIN'), async (req, res, next) => 
   } catch (err) { next(err); }
 });
 
+adminRouter.delete('/users/:id', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const user = await prisma.user.findFirst({
+      where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
+      select: {
+        id: true,
+        email: true,
+        displayName: true,
+        role: true,
+        isActive: true,
+      },
+    });
+    if (!user) throw new HttpError(404);
+    if (user.id === req.auth!.sub) {
+      throw new HttpError(400, 'You cannot delete your own admin account', 'self_delete_forbidden');
+    }
+    if (user.isActive) {
+      throw new HttpError(409, 'Deactivate this user before deleting the account', 'user_delete_requires_inactive');
+    }
+
+    const [
+      sessions,
+      assignmentCompletions,
+      reviewsWritten,
+      cohortsOwned,
+      assignmentsCreated,
+      dataRequests,
+      issueReports,
+      ragSources,
+      ragUsageLogs,
+      auditLogs,
+    ] = await Promise.all([
+      prisma.session.count({ where: { userId: user.id } }),
+      prisma.assignmentCompletion.count({ where: { userId: user.id } }),
+      prisma.review.count({ where: { authorId: user.id } }),
+      prisma.cohort.count({ where: { educatorId: user.id } }),
+      prisma.assignment.count({ where: { authorId: user.id } }),
+      prisma.dataRequest.count({
+        where: {
+          OR: [
+            { requesterId: user.id },
+            { targetUserId: user.id },
+            { fulfilledById: user.id },
+          ],
+        },
+      }),
+      prisma.sessionIssueReport.count({
+        where: {
+          OR: [
+            { reporterId: user.id },
+            { reviewedById: user.id },
+          ],
+        },
+      }),
+      prisma.ragSource.count({
+        where: {
+          OR: [
+            { createdById: user.id },
+            { reviewedById: user.id },
+          ],
+        },
+      }),
+      prisma.ragUsageLog.count({ where: { userId: user.id } }),
+      prisma.auditLog.count({ where: { actorId: user.id } }),
+    ]);
+
+    const blockers = {
+      sessions,
+      assignmentCompletions,
+      reviewsWritten,
+      cohortsOwned,
+      assignmentsCreated,
+      dataRequests,
+      issueReports,
+      ragSources,
+      ragUsageLogs,
+      auditLogs,
+    };
+    if (Object.values(blockers).some((count) => count > 0)) {
+      throw new HttpError(
+        409,
+        'This user has practice, course, privacy, issue, knowledge, or audit records. Deactivate the account instead of deleting it.',
+        'user_delete_has_records',
+      );
+    }
+
+    await prisma.user.delete({ where: { id: user.id } });
+    await audit(req, 'admin.user.delete', {
+      type: 'user',
+      id: user.id,
+      metadata: {
+        email: user.email,
+        displayName: user.displayName,
+        role: user.role,
+      },
+    });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
 // ─────────── Bulk CSV import ───────────
 // Body: { csv: "email,displayName,studentNumber,role,password\nfoo@...,..." }
 // or an array of {email, displayName, ...}

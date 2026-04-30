@@ -89,6 +89,11 @@ const STRINGS = {
   manage_user: { en: 'Manage', zh: '管理' },
   edit_user: { en: 'Edit', zh: '編輯' },
   edit_user_title: { en: 'Edit user', zh: '編輯使用者' },
+  delete_user: { en: 'Delete', zh: '刪除' },
+  delete_user_confirm: { en: (name) => `Permanently delete ${name}? This is only allowed for inactive accounts without practice or course records.`, zh: (name) => `確定永久刪除 ${name}？只有已停用且沒有練習或課程紀錄的帳號可以刪除。` },
+  user_deleted: { en: (name) => `Deleted ${name}.`, zh: (name) => `已刪除 ${name}。` },
+  user_delete_requires_inactive: { en: 'Deactivate this account before deleting it.', zh: '請先停用這個帳號，才能刪除。' },
+  user_delete_has_records: { en: 'This account already has records, so it can only be deactivated.', zh: '這個帳號已有紀錄，為了保留追蹤資料只能停用，不能刪除。' },
   phone_number_opt: { en: 'Mobile phone (optional)', zh: '手機（選填）' },
   new_password_opt: { en: 'New password (optional)', zh: '新密碼（選填）' },
   user_updated: { en: 'User updated.', zh: '使用者資料已更新。' },
@@ -1571,6 +1576,27 @@ function UsersView({ t }) {
     }
   }
 
+  async function deleteUser(user) {
+    const label = user.displayName || user.email;
+    const ok = window.confirm(t('delete_user_confirm', label));
+    if (!ok) return;
+    setBusyUserId(user.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.delete(`/api/admin/users/${user.id}`);
+      setMessage(t('user_deleted', label));
+      await load();
+    } catch (e) {
+      if (e.code === 'user_delete_requires_inactive') setError(t('user_delete_requires_inactive'));
+      else if (e.code === 'user_delete_has_records') setError(t('user_delete_has_records'));
+      else setError(e.message);
+    } finally {
+      setBusyUserId(null);
+      setActionUserId(null);
+    }
+  }
+
   return (
     <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
       <div style={{ maxWidth: 1280, margin: '0 auto' }}>
@@ -1645,6 +1671,11 @@ function UsersView({ t }) {
                           <MiniAction danger={u.isActive} disabled={busyUserId === u.id} onClick={() => setUserActive(u, !u.isActive)}>
                             {busyUserId === u.id ? t('working') : t(u.isActive ? 'deactivate_user' : 'reactivate_user')}
                           </MiniAction>
+                          {!u.isActive && (
+                            <MiniAction danger disabled={busyUserId === u.id} onClick={() => deleteUser(u)}>
+                              {busyUserId === u.id ? t('working') : t('delete_user')}
+                            </MiniAction>
+                          )}
                           <MiniAction disabled={busyUserId === u.id} onClick={() => setActionUserId(null)}>
                             {t('cancel')}
                           </MiniAction>
