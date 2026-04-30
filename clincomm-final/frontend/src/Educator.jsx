@@ -94,6 +94,8 @@ const STRINGS = {
   students_title: { en: 'Students.', zh: '學生。' },
   students_sub: { en: 'Student roster with practice history, skill scores, and follow-up needs.', zh: '學生名冊，含練習歷史、技能分數與追蹤需求。' },
   search_name_id: { en: 'Search by name or ID…', zh: '搜尋姓名或學號…' },
+  cohort_filter_label: { en: 'Cohort', zh: '班群' },
+  cohort_filter_all: { en: 'All cohorts', zh: '全部班群' },
   filter_all: { en: 'All', zh: '全部' },
   filter_flagged: { en: (n) => `Flagged (${n})`, zh: (n) => `標記 (${n})` },
   filter_top: { en: 'Top (≥7.5)', zh: '優秀 (≥7.5)' },
@@ -105,6 +107,7 @@ const STRINGS = {
   col_student: { en: 'Student', zh: '學生' },
   col_avg: { en: 'Avg', zh: '平均' },
   no_students_match: { en: 'No students match', zh: '沒有符合條件的學生' },
+  no_students_in_cohort: { en: 'No students in this cohort yet.', zh: '這個班群尚未加入學生。' },
 
   // Assignments page
   assignments_title: { en: 'Assignments.', zh: '作業。' },
@@ -1026,6 +1029,7 @@ function Legend({ color, label }) {
 }
 
 function StudentRow({ student, onSelect, rank, showRank, t }) {
+  const cohortText = (student.cohortLabels || []).join(' / ');
   return (
     <div className="row-hover"
       onClick={() => onSelect(student)}
@@ -1054,6 +1058,11 @@ function StudentRow({ student, onSelect, rank, showRank, t }) {
         <div className="caption" style={{ fontSize: 11, color: T.inkMuted, marginTop: 2 }}>
           {student.sessions} {t('sessions_label')} · {t('last_active')} {student.lastActive}
         </div>
+        {cohortText && (
+          <div className="caption" style={{ fontSize: 11, color: T.inkFaint, marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {cohortText}
+          </div>
+        )}
       </div>
       <div className="ed-row-scores" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         <MiniScore label={t('mini_emp')} value={student.empathy} />
@@ -1132,35 +1141,74 @@ function memberToStudent(m) {
   };
 }
 
+function cohortLabel(c) {
+  return [c?.name, c?.term].filter(Boolean).join(' / ');
+}
+
 function StudentRoster({ onSelect, t }) {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('avg');
   const [filter, setFilter] = useState('all');
-  const [students, setStudents] = useState(null);  // null = loading
+  const [cohorts, setCohorts] = useState([]);
+  const [selectedCohortId, setSelectedCohortId] = useState('all');
+  const [memberships, setMemberships] = useState(null);  // null = loading
   const [err, setErr] = useState(null);
 
   useEffect(() => {
     const api = window.__clincommApi;
-    if (!api) { setErr('not_authenticated'); setStudents([]); return; }
+    if (!api) { setErr('not_authenticated'); setMemberships([]); return; }
     (async () => {
       try {
-        const { cohorts } = await api.get('/api/cohorts');
-        if (!cohorts?.length) { setStudents([]); return; }
-        // Fetch all cohorts the educator owns, then flatten + dedupe members
-        const details = await Promise.all(cohorts.map(c => api.get(`/api/cohorts/${c.id}`)));
-        const byId = new Map();
-        for (const d of details) {
-          for (const m of (d.members || [])) {
-            if (!byId.has(m.id)) byId.set(m.id, memberToStudent(m));
+        const { cohorts: cohortList = [] } = await api.get('/api/cohorts');
+        setCohorts(cohortList);
+        setSelectedCohortId((prev) => (
+          prev === 'all' || cohortList.some((c) => c.id === prev) ? prev : 'all'
+        ));
+        if (!cohortList.length) { setMemberships([]); return; }
+        const details = await Promise.all(cohortList.map(async (cohort) => ({
+          cohort,
+          detail: await api.get(`/api/cohorts/${cohort.id}`),
+        })));
+        const next = [];
+        for (const { cohort, detail } of details) {
+          const detailCohort = detail.cohort || cohort;
+          const label = cohortLabel(detailCohort);
+          for (const m of (detail.members || [])) {
+            next.push({
+              ...memberToStudent(m),
+              cohortId: detailCohort?.id,
+              cohortLabel: label,
+              cohortLabels: label ? [label] : [],
+            });
           }
         }
-        setStudents([...byId.values()]);
+        setMemberships(next);
       } catch (e) {
         setErr(e.message || 'fetch_failed');
-        setStudents([]);
+        setMemberships([]);
       }
     })();
   }, []);
+
+  const students = useMemo(() => {
+    if (memberships === null) return null;
+    const scoped = selectedCohortId === 'all'
+      ? memberships
+      : memberships.filter((m) => m.cohortId === selectedCohortId);
+    const byId = new Map();
+    for (const student of scoped) {
+      const existing = byId.get(student.id);
+      if (!existing) {
+        byId.set(student.id, {
+          ...student,
+          cohortLabels: student.cohortLabel ? [student.cohortLabel] : [],
+        });
+      } else if (student.cohortLabel && !existing.cohortLabels.includes(student.cohortLabel)) {
+        existing.cohortLabels.push(student.cohortLabel);
+      }
+    }
+    return [...byId.values()];
+  }, [memberships, selectedCohortId]);
 
   const rows = useMemo(() => {
     const src = students || [];
@@ -1196,6 +1244,14 @@ function StudentRoster({ onSelect, t }) {
               style={{ width: '100%', padding: '9px 14px 9px 36px', background: T.gray, border: 'none',
                        borderRadius: 10, fontSize: 13, color: T.ink, outline: 'none' }} />
           </div>
+          <select value={selectedCohortId} onChange={e => setSelectedCohortId(e.target.value)} className="focus-ring"
+            aria-label={t('cohort_filter_label')}
+            style={{ padding: '8px 14px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13, color: T.ink, cursor: 'pointer', maxWidth: 260 }}>
+            <option value="all">{t('cohort_filter_all')}</option>
+            {cohorts.map(c => (
+              <option key={c.id} value={c.id}>{cohortLabel(c)}</option>
+            ))}
+          </select>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {[
               { id: 'all', label: t('filter_all') },
@@ -1220,8 +1276,20 @@ function StudentRoster({ onSelect, t }) {
             <option value="name">{t('sort_name')}</option>
           </select>
           <button onClick={() => {
-              const header = 'Name,ID,Year,Sessions,Avg,Empathy,Technique,Safety,Flag\n';
-              const csvRows = rows.map(s => `"${s.name}",${s.studentId},${s.year},${s.sessions},${s.avg},${s.empathy},${s.technique},${s.safety},${s.flag || ''}`).join('\n');
+              const esc = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+              const header = 'Name,ID,Year,Cohorts,Sessions,Avg,Empathy,Technique,Safety,Flag\n';
+              const csvRows = rows.map(s => [
+                s.name,
+                s.studentId,
+                s.year,
+                (s.cohortLabels || []).join('; '),
+                s.sessions,
+                s.avg,
+                s.empathy,
+                s.technique,
+                s.safety,
+                s.flag || '',
+              ].map(esc).join(',')).join('\n');
               const blob = new Blob([header + csvRows], { type: 'text/csv' });
               const url = URL.createObjectURL(blob);
               const a = document.createElement('a'); a.href = url; a.download = 'students.csv';
@@ -1256,7 +1324,11 @@ function StudentRoster({ onSelect, t }) {
             ) : students.length === 0 ? (
               <div style={{ padding: 60, textAlign: 'center' }}>
                 <div className="caption" style={{ fontSize: 13, color: T.inkMuted }}>
-                  {err === 'not_authenticated' ? 'Sign in to see your cohort.' : 'No cohorts yet. Ask an admin to create one and add students.'}
+                  {err === 'not_authenticated'
+                    ? 'Sign in to see your cohort.'
+                    : cohorts.length
+                      ? t('no_students_in_cohort')
+                      : 'No cohorts yet. Ask an admin to create one and add students.'}
                 </div>
               </div>
             ) : (
@@ -1350,6 +1422,11 @@ function StudentDetail({ student, onBack, t }) {
             </div>
             <div style={{ flex: 1, minWidth: 180 }}>
               <h1 className="title" style={{ fontSize: 28, margin: 0, color: T.ink }}>{student.name}</h1>
+              {student.cohortLabels?.length > 0 && (
+                <div className="caption" style={{ fontSize: 12, color: T.inkFaint, marginTop: 4 }}>
+                  {student.cohortLabels.join(' / ')}
+                </div>
+              )}
               <div className="caption" style={{ fontSize: 13, color: T.inkMuted, marginTop: 2 }}>
                 {student.studentId} · {student.year} · {stats.sessions} {t('sessions_label')} · {t('last_active')} {student.lastActive}
               </div>
