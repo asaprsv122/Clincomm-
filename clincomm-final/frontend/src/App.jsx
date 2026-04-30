@@ -3554,7 +3554,12 @@ async function savePrefs(p) { try { await window.storage.set(PREFS_KEY, JSON.str
 //   4. Rate-limits and controls concurrency
 // The fetch interceptor in main.jsx rewrites api.anthropic.com → /api/proxy/anthropic.
 
-async function getPatientReply(scenario, history, currentArousal) {
+function llmLanguageForLocale(locale) {
+  return locale === 'zh' ? 'Traditional Chinese' : 'English';
+}
+
+async function getPatientReply(scenario, history, currentArousal, locale = 'en') {
+  const outputLanguage = llmLanguageForLocale(locale);
   const system = `${scenario.persona}
 
 IMPORTANT OUTPUT FORMAT:
@@ -3574,7 +3579,7 @@ Adjust arousal based on whether the clinician's last message helped or harmed �
 
 Stay fully in character in the reply. Do not mention arousal in the dialogue.
 
-LANGUAGE RULE: Always reply in the same language the clinician uses. If the clinician speaks Chinese, reply in Chinese. If they speak English, reply in English. Stay in character regardless of language.`;
+LANGUAGE RULE: The current interface language is ${outputLanguage}. Always reply in ${outputLanguage}, even if the clinician uses another language. Stay in character regardless of language.`;
 
   const messages = history.map(m => ({ role: m.role === 'patient' ? 'assistant' : 'user', content: m.text }));
   const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -3631,8 +3636,9 @@ function expertRoleFor(specialty) {
   }
 }
 
-async function evaluateSession(scenario, history) {
+async function evaluateSession(scenario, history, locale = 'en') {
   const transcript = history.map((m, i) => `[${i}] ${m.role === 'patient' ? 'PATIENT' : 'CLINICIAN'}: ${m.text}`).join('\n');
+  const outputLanguage = llmLanguageForLocale(locale);
 
   const api = getApi();
   if (runtimeConfig.useServerEvaluation && api) {
@@ -3645,6 +3651,7 @@ async function evaluateSession(scenario, history) {
       const data = await api.post('/api/evaluations/session', {
         scenarioId: scenario.id,
         transcript: payloadTranscript,
+        locale,
       });
       return { ...data.evaluation, evaluationToken: data.evaluationToken };
     } catch (err) {
@@ -3663,6 +3670,7 @@ Scenario: ${scenario.title} — ${scenario.background}
 Core techniques: ${scenario.techniques.join(', ')}
 
 Return ONLY JSON.
+All human-readable JSON string values must be written in ${outputLanguage}. Keep JSON keys exactly as specified.
 
 Schema:
 {
@@ -3695,9 +3703,10 @@ Scoring: 0–3 needs improvement, 4–6 adequate, 7–8 good, 9–10 excellent.`
   return JSON.parse(raw.replace(/```json|```/g, '').trim());
 }
 
-async function generateExpertSession(scenario, userTranscript) {
+async function generateExpertSession(scenario, userTranscript, locale = 'en') {
   const traineeSummary = userTranscript.map((m, i) => `[${i}] ${m.role === 'patient' ? 'Patient' : 'Trainee'}: ${m.text}`).join('\n');
   const turnCount = Math.min(10, userTranscript.length);
+  const outputLanguage = llmLanguageForLocale(locale);
   const system = `You are an ${expertRoleFor(scenario.specialty)} demonstrating ideal clinical communication.
 
 Scenario: ${scenario.title} — ${scenario.background}
@@ -3705,6 +3714,7 @@ Patient persona: ${scenario.persona.slice(0, 300)}...
 Core techniques: ${scenario.techniques.join(', ')}
 
 Return ONLY JSON.
+All human-readable JSON string values must be written in ${outputLanguage}. Keep JSON keys exactly as specified.
 
 Schema:
 {
@@ -5714,7 +5724,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
       try {
         const { reply, arousal: newAr } = await getPatientReply(scenario, [
           { role: 'user', text: '(Clinical setting — the clinician has just entered. Respond in character as the patient, giving your first line or how you present, consistent with the scenario background.)' },
-        ], scenario.baselineArousal);
+        ], scenario.baselineArousal, locale);
         if (cancelled) return;
         setWaiting(false);
         setArousal(newAr);
@@ -5756,7 +5766,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     const next = [...messages, { role: 'user', text }];
     setMessages(next); setInput(''); setReplyError(null); setWaiting(true);
     try {
-      const { reply, arousal: newAr } = await getPatientReply(scenario, next, arousal);
+      const { reply, arousal: newAr } = await getPatientReply(scenario, next, arousal, locale);
       setWaiting(false);
       setArousal(newAr);
       setStatusText(arousalStatusText(newAr, scenario));
@@ -5780,7 +5790,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     setReplyError(null);
     setWaiting(true);
     try {
-      const { reply, arousal: newAr } = await getPatientReply(scenario, history, baseArousal);
+      const { reply, arousal: newAr } = await getPatientReply(scenario, history, baseArousal, locale);
       setWaiting(false);
       setArousal(newAr);
       setStatusText(arousalStatusText(newAr, scenario));
@@ -5805,9 +5815,9 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
   const runEval = async (msgList, durationMin) => {
     setEnding(true); setEvalError(null);
     try {
-      const ev = await evaluateSession(scenario, msgList);
+      const ev = await evaluateSession(scenario, msgList, locale);
       let expert = null;
-      try { expert = await generateExpertSession(scenario, msgList); } catch {}
+      try { expert = await generateExpertSession(scenario, msgList, locale); } catch {}
       onEnd({
         id: `rec-${Date.now()}`, scenarioId: scenario.id, title: scenario.title, category: scenario.category,
         completedAt: Date.now(), duration: durationMin, messageCount: msgList.length,
