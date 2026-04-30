@@ -329,6 +329,33 @@ adminRouter.patch('/issue-reports/:id', requireRole('ADMIN'), async (req, res, n
   } catch (err) { next(err); }
 });
 
+adminRouter.delete('/issue-reports/:id', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const existing = await prisma.sessionIssueReport.findFirst({
+      where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
+      include: {
+        session: { select: { id: true, scenarioId: true, scenarioTitle: true } },
+        reporter: { select: { id: true, displayName: true, email: true } },
+      },
+    });
+    if (!existing) throw new HttpError(404, 'Issue report not found');
+
+    await prisma.sessionIssueReport.delete({ where: { id: existing.id } });
+    await audit(req, 'admin.issueReport.delete', {
+      type: 'sessionIssueReport',
+      id: existing.id,
+      metadata: {
+        sessionId: existing.sessionId,
+        scenarioId: existing.session.scenarioId,
+        category: existing.category,
+        status: existing.status,
+        reporterId: existing.reporterId,
+      },
+    });
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
 adminRouter.get('/users', requireRole('ADMIN'), async (req, res, next) => {
   try {
     const { role, q, cursor } = req.query as Record<string, string>;

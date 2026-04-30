@@ -267,6 +267,8 @@ const STRINGS = {
   issue_admin_note: { en: 'Admin note', zh: '管理員備註' },
   issue_mark_reviewed: { en: 'Mark reviewed', zh: '標記已查看' },
   issue_mark_resolved: { en: 'Mark resolved', zh: '標記已處理' },
+  issue_delete: { en: 'Delete', zh: '刪除' },
+  issue_delete_confirm: { en: (name) => `Delete this issue report for ${name}?`, zh: (name) => `確定刪除 ${name} 的這筆問題回報？` },
   issue_cat_scenario: { en: 'Scenario content', zh: '情境內容' },
   issue_cat_case_sheet: { en: 'Case sheet', zh: '病歷表' },
   issue_cat_ai_reply: { en: 'Patient reply', zh: '病人回覆' },
@@ -276,6 +278,7 @@ const STRINGS = {
   issue_cat_other: { en: 'Other', zh: '其他' },
   issues_load_error: { en: 'Could not load issue reports.', zh: '無法載入問題回報。' },
   issues_update_error: { en: 'Could not update issue report.', zh: '無法更新問題回報。' },
+  issues_delete_error: { en: 'Could not delete issue report.', zh: '無法刪除問題回報。' },
 
   // Audit view
   audit_title: { en: 'Audit log.', zh: '稽核日誌。' },
@@ -1058,6 +1061,21 @@ function IssueReportsView({ t }) {
     }
   };
 
+  const deleteReport = async (report) => {
+    const label = report.reporter?.displayName || report.reporter?.email || report.id;
+    if (!window.confirm(t('issue_delete_confirm', label))) return;
+    setBusyId(report.id);
+    setError('');
+    try {
+      await api.delete(`/api/admin/issue-reports/${report.id}`);
+      await load();
+    } catch (e) {
+      setError(e.message || t('issues_delete_error'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
   return (
     <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
       <div style={{ maxWidth: 1280, margin: '0 auto' }}>
@@ -1114,6 +1132,7 @@ function IssueReportsView({ t }) {
                       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {r.status === 'OPEN' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'REVIEWED')}>{t('issue_mark_reviewed')}</MiniAction>}
                         {r.status !== 'RESOLVED' && <MiniAction disabled={busyId === r.id} onClick={() => updateStatus(r.id, 'RESOLVED')}>{t('issue_mark_resolved')}</MiniAction>}
+                        <MiniAction danger disabled={busyId === r.id} onClick={() => deleteReport(r)}>{t('issue_delete')}</MiniAction>
                       </div>
                     </Td>
                   </tr>
