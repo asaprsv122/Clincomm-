@@ -10,7 +10,7 @@ import { prisma } from '../lib/prisma.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { audit } from '../middleware/audit.js';
 import { encryptField, decryptField, maskKey } from '../lib/crypto.js';
-import { callLLM, providerForModel, LLMError, type Provider } from '../lib/llm.js';
+import { callLLM, llmErrorHttpResponse, providerForModel, publicLlmErrorMessage, LLMError, type Provider } from '../lib/llm.js';
 import { env } from '../lib/env.js';
 import { getRateLimitStoreStatus } from '../middleware/rateLimit.js';
 import { assertSafeOutboundUrl, UrlSafetyError } from '../lib/urlSafety.js';
@@ -1006,8 +1006,10 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
           { provider: providerToTest, apiKey: body.apiKey }
         );
       } catch (err) {
-        const msg = err instanceof LLMError ? err.message : String(err);
-        throw new HttpError(400, `API key validation failed: ${msg.slice(0, 200)}`);
+        const msg = err instanceof LLMError
+          ? `${publicLlmErrorMessage(err)} (${err.code}; ${err.message.slice(0, 160)})`
+          : String(err);
+        throw new HttpError(400, `API key validation failed: ${msg.slice(0, 240)}`, err instanceof LLMError ? err.code : 'llm_validation_failed');
       }
       data.llmApiKeyCipher = encryptField(body.apiKey);
     }
@@ -1034,6 +1036,82 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
       monthlyUsageUsd: updated.llmMonthlyUsageUsd,
     });
   } catch (err) { next(err); }
+});
+
+adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const inst = await prisma.institution.findUnique({ where: { id: req.auth!.institutionId } });
+    if (!inst) throw new HttpError(404);
+    if (!inst.llmProvider || !inst.llmApiKeyCipher) {
+      res.json({
+        ok: false,
+        code: 'institution_llm_not_configured',
+        message: 'Institution AI provider/API key is not configured.',
+        checkedAt: new Date().toISOString(),
+      });
+      return;
+    }
+    if (inst.llmMonthlyBudgetUsd != null && inst.llmMonthlyUsageUsd >= inst.llmMonthlyBudgetUsd) {
+      res.json({
+        ok: false,
+        code: 'institution_budget_exceeded',
+        message: 'Institution monthly AI budget has been reached.',
+        usageUsd: inst.llmMonthlyUsageUsd,
+        budgetUsd: inst.llmMonthlyBudgetUsd,
+        checkedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    const model = inst.llmDefaultModel || undefined;
+    const provider: Provider = (model && providerForModel(model)) || (inst.llmProvider as Provider);
+    const apiKey = decryptField(inst.llmApiKeyCipher);
+    const response = await callLLM(
+      {
+        ...(model ? { model } : {}),
+        messages: [{ role: 'user', content: 'Reply with OK.' }],
+        max_tokens: 4,
+        temperature: 0,
+      },
+      { provider, apiKey },
+    );
+
+    await audit(req, 'admin.llm.diagnostics', {
+      type: 'institution',
+      id: inst.id,
+      metadata: { ok: true, provider, model: response.model },
+    });
+
+    res.json({
+      ok: true,
+      code: 'llm_ok',
+      message: 'AI provider responded successfully.',
+      provider,
+      model: response.model,
+      checkedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    if (err instanceof LLMError) {
+      const response = llmErrorHttpResponse(err);
+      await audit(req, 'admin.llm.diagnostics', {
+        type: 'institution',
+        id: req.auth!.institutionId,
+        metadata: { ok: false, code: err.code, provider: err.provider, upstreamStatus: err.status },
+      });
+      res.status(200).json({
+        ok: false,
+        code: err.code,
+        message: publicLlmErrorMessage(err),
+        provider: err.provider,
+        upstreamStatus: err.status,
+        retryable: err.retryable,
+        detail: response.body.error.detail,
+        checkedAt: new Date().toISOString(),
+      });
+      return;
+    }
+    next(err);
+  }
 });
 
 /**

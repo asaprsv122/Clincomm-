@@ -20,7 +20,7 @@ import { exportsRouter } from './routes/exports.js';
 import { evaluationsRouter } from './routes/evaluations.js';
 import { privacyRouter } from './routes/privacy.js';
 import { scenariosRouter } from './routes/scenarios.js';
-import { callLLM, LLMError, providerForModel, estimateCost, type LLMMessage, type Provider } from './lib/llm.js';
+import { callLLM, LLMError, llmErrorHttpResponse, providerForModel, estimateCost, type LLMMessage, type Provider } from './lib/llm.js';
 import { rateLimit, createConcurrencyLimiter, setRateLimitStore } from './middleware/rateLimit.js';
 import { RedisRateLimitStore } from './lib/redisRateLimitStore.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
@@ -326,12 +326,22 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
       return;
     }
     if (err instanceof LLMError) {
-      res.status(err.status >= 400 && err.status < 600 ? err.status : 502)
-        .json({ error: { message: err.message, provider: err.provider } });
+      const response = llmErrorHttpResponse(err);
+      res.status(response.status).json(response.body);
+      return;
+    }
+    if (String(err?.message || err).includes('Concurrency queue timeout')) {
+      res.status(503).json({
+        error: {
+          code: 'llm_backend_saturated',
+          message: 'The school AI server is busy. Please retry shortly.',
+          retryable: true,
+        },
+      });
       return;
     }
     logger.error({ err: String(err) }, 'Upstream LLM call failed');
-    res.status(502).json({ error: { message: 'Upstream LLM call failed' } });
+    res.status(502).json({ error: { code: 'llm_provider_error', message: 'Upstream LLM call failed', retryable: true } });
   }
 }
 

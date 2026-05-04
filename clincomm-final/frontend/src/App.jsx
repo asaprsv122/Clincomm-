@@ -3589,6 +3589,90 @@ function llmLanguageForLocale(locale) {
   return locale === 'zh' ? 'Traditional Chinese' : 'English';
 }
 
+const AI_ERROR_COPY = {
+  en: {
+    default: 'The AI service is temporarily unavailable. Please retry shortly.',
+    institution_llm_not_configured: 'The school has not configured an AI provider yet. Please contact the course administrator.',
+    institution_budget_exceeded: 'The school AI budget has reached its monthly limit. Please contact the course administrator.',
+    rate_limit_exceeded: 'Too many AI requests were sent at once. Please wait a moment and retry.',
+    llm_backend_saturated: 'The school AI server is busy. Please retry shortly.',
+    llm_api_key_missing: 'The school AI API key is not configured. Please contact the course administrator.',
+    llm_auth_error: 'The school AI API key was rejected by the provider. Please contact the course administrator.',
+    llm_model_not_found: 'The configured AI model is not available. Please ask the administrator to check the AI Provider model setting.',
+    llm_rate_limited: 'The AI provider is rate limiting requests. Please wait a moment and retry.',
+    llm_quota_exceeded: 'The AI provider account has reached a quota or billing limit. Please contact the course administrator.',
+    llm_overloaded: 'The AI provider is currently overloaded or degraded. Please retry shortly.',
+    llm_provider_unavailable: 'The AI provider is temporarily unavailable. Please retry shortly.',
+    llm_timeout: 'The AI provider took too long to respond. Please retry shortly.',
+    llm_network_error: 'The school server could not reach the AI provider. Please retry shortly.',
+    llm_provider_error: 'The AI provider returned an error. Please retry shortly.',
+    no_token: 'Your login session expired. Please sign in again.',
+    bad_token: 'Your login session expired. Please sign in again.',
+    bad_token_type: 'Your login session expired. Please sign in again.',
+  },
+  zh: {
+    default: 'AI 服務暫時無法使用，請稍後再試。',
+    institution_llm_not_configured: '學校尚未設定 AI 供應商，請聯絡課程管理員。',
+    institution_budget_exceeded: '學校本月 AI 預算已達上限，請聯絡課程管理員。',
+    rate_limit_exceeded: '目前 AI 請求太密集，請等一下再重試。',
+    llm_backend_saturated: '學校 AI 伺服器目前忙碌，請稍後再試。',
+    llm_api_key_missing: '學校 AI API key 尚未設定，請聯絡課程管理員。',
+    llm_auth_error: '學校 AI API key 被供應商拒絕，請聯絡課程管理員更新設定。',
+    llm_model_not_found: '管理員設定的 AI 模型目前不可用，請檢查 AI Provider 的模型名稱。',
+    llm_rate_limited: 'AI 供應商正在限制請求量，請等一下再重試。',
+    llm_quota_exceeded: 'AI 供應商帳戶額度或付款設定已達限制，請聯絡課程管理員。',
+    llm_overloaded: 'AI 供應商目前過載或服務不穩，請稍後再試。',
+    llm_provider_unavailable: 'AI 供應商暫時無法使用，請稍後再試。',
+    llm_timeout: 'AI 供應商回應逾時，請稍後再試。',
+    llm_network_error: '學校伺服器暫時連不到 AI 供應商，請稍後再試。',
+    llm_provider_error: 'AI 供應商回傳錯誤，請稍後再試。',
+    no_token: '登入狀態已過期，請重新登入。',
+    bad_token: '登入狀態已過期，請重新登入。',
+    bad_token_type: '登入狀態已過期，請重新登入。',
+  },
+};
+
+function normalizeAiFailure(err, locale = 'en') {
+  const lang = locale === 'zh' ? 'zh' : 'en';
+  const error = err?.data?.error || err?.error || err || {};
+  const code = err?.code || error.code || (err?.status === 429 || error.upstreamStatus === 429 ? 'rate_limit_exceeded' : 'llm_provider_error');
+  const provider = error.provider || err?.provider || null;
+  const status = error.upstreamStatus || err?.status || null;
+  const retryable = error.retryable ?? err?.retryable ?? !['llm_auth_error', 'llm_api_key_missing', 'llm_model_not_found', 'institution_llm_not_configured', 'institution_budget_exceeded'].includes(code);
+  const copy = AI_ERROR_COPY[lang][code] || AI_ERROR_COPY[lang].default;
+  const meta = [
+    `${lang === 'zh' ? '診斷代碼' : 'Diagnostic code'}: ${code}`,
+    provider ? `Provider: ${provider}` : null,
+    status ? `HTTP: ${status}` : null,
+    retryable === false ? (lang === 'zh' ? '需要管理員處理' : 'Admin action needed') : null,
+  ].filter(Boolean).join(' · ');
+  return {
+    code,
+    provider,
+    status,
+    retryable,
+    message: copy,
+    detail: meta,
+    adminDetail: error.detail || err?.message || error.message || '',
+  };
+}
+
+function aiErrorForDisplay(err, locale, extra = {}) {
+  return { ...normalizeAiFailure(err, locale), ...extra };
+}
+
+async function readLlmJson(res, locale, fallbackMessage) {
+  let data = null;
+  try { data = await res.json(); } catch { data = null; }
+  if (!res.ok || data?.error) {
+    const diagnostic = normalizeAiFailure({ status: res.status, data: data || { error: { message: fallbackMessage } } }, locale);
+    const e = new Error(diagnostic.message);
+    Object.assign(e, diagnostic);
+    throw e;
+  }
+  return data;
+}
+
 async function getPatientReply(scenario, history, currentArousal, locale = 'en') {
   const outputLanguage = llmLanguageForLocale(locale);
   const system = `${scenario.persona}
@@ -3623,8 +3707,7 @@ LANGUAGE RULE: The current interface language is ${outputLanguage}. Always reply
       ragTechniques: scenario.techniques,
     }),
   });
-  const data = await res.json();
-  if (data.error) throw new Error(data.error.message || 'LLM call failed');
+  const data = await readLlmJson(res, locale, 'LLM call failed');
   const full = (data.content || []).map(c => c.text || '').join('').trim();
   const arousalMatch = full.match(/\[AROUSAL:\s*(\d+)\s*\]/i);
   const arousal = arousalMatch ? Math.max(0, Math.min(100, parseInt(arousalMatch[1]))) : currentArousal;
@@ -3728,8 +3811,7 @@ Scoring: 0–3 needs improvement, 4–6 adequate, 7–8 good, 9–10 excellent.`
       ragTechniques: scenario.techniques,
     }),
   });
-  const data = await res.json();
-  if (data.error) throw new Error(data.error.message || 'Evaluation failed');
+  const data = await readLlmJson(res, locale, 'Evaluation failed');
   const raw = (data.content || []).map(c => c.text || '').join('').trim();
   return JSON.parse(raw.replace(/```json|```/g, '').trim());
 }
@@ -3765,8 +3847,7 @@ Schema:
       ragTechniques: scenario.techniques,
     }),
   });
-  const data = await res.json();
-  if (data.error) throw new Error(data.error.message || 'Expert generation failed');
+  const data = await readLlmJson(res, locale, 'Expert generation failed');
   const raw = (data.content || []).map(c => c.text || '').join('').trim();
   return JSON.parse(raw.replace(/```json|```/g, '').trim());
 }
@@ -6012,7 +6093,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
         if (cancelled) return;
         console.warn('[patient-reply] opening failed:', err);
         setWaiting(false);
-        setReplyError({ phase: 'opening', message: err?.message || String(err || 'AI reply failed') });
+        setReplyError(aiErrorForDisplay(err, locale, { phase: 'opening' }));
         setOpened(true);
       }
     })();
@@ -6049,7 +6130,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     } catch (err) {
       console.warn('[patient-reply] turn failed:', err);
       setWaiting(false);
-      setReplyError({ phase: 'turn', message: err?.message || String(err || 'AI reply failed') });
+      setReplyError(aiErrorForDisplay(err, locale, { phase: 'turn' }));
     }
   };
 
@@ -6079,7 +6160,7 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     } catch (err) {
       console.warn('[patient-reply] retry failed:', err);
       setWaiting(false);
-      setReplyError({ phase: isOpening ? 'opening' : 'turn', message: err?.message || String(err || 'AI reply failed') });
+      setReplyError(aiErrorForDisplay(err, locale, { phase: isOpening ? 'opening' : 'turn' }));
     }
   };
 
@@ -6104,10 +6185,13 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
     } catch (err) {
       console.warn('[evaluation] failed:', err);
       setEnding(false);
+      const diagnostic = normalizeAiFailure(err, locale);
       setEvalError({
         messages: msgList,
         duration: durationMin,
-        message: err?.message || String(err || 'Evaluation failed'),
+        message: diagnostic.message,
+        detail: diagnostic.detail,
+        code: diagnostic.code,
       });
     }
   };
@@ -6161,7 +6245,8 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
           <div style={{ maxWidth: 560, width: '100%', padding: 12, borderRadius: 10, background: T.gray, color: T.inkSoft,
                         fontSize: 12, lineHeight: 1.45, wordBreak: 'break-word' }}>
             <div className="caption" style={{ fontSize: 11, fontWeight: 700, color: T.inkMuted, marginBottom: 4 }}>{t('eval_failed_detail')}</div>
-            {evalError.message}
+            <div>{evalError.message}</div>
+            {evalError.detail && <div style={{ marginTop: 6, color: T.inkMuted }}>{evalError.detail}</div>}
           </div>
         )}
         <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
@@ -6294,7 +6379,8 @@ function Session({ t, locale, session, onEnd, voiceEnabled, ambientEnabled }) {
                       <div style={{ marginTop: 8, padding: 9, borderRadius: 8, background: 'rgba(255,255,255,0.58)',
                                     color: T.inkSoft, fontSize: 11, lineHeight: 1.45, wordBreak: 'break-word' }}>
                         <div className="caption" style={{ fontSize: 10, fontWeight: 700, color: T.inkMuted, marginBottom: 3 }}>{t('eval_failed_detail')}</div>
-                        {replyError.message}
+                        <div>{replyError.message}</div>
+                        {replyError.detail && <div style={{ marginTop: 5, color: T.inkMuted }}>{replyError.detail}</div>}
                       </div>
                     )}
                     <button type="button" onClick={retryPatientReply} className="pill pill-primary focus-ring"

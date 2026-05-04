@@ -221,6 +221,17 @@ const STRINGS = {
   saved: { en: 'Saved.', zh: '已儲存。' },
   clear_key_confirm: { en: "Clear the current API key? Students will be unable to use AI features until a new key is set.", zh: '確定清除目前的 API 金鑰？在設定新金鑰之前，學生將無法使用 AI 功能。' },
   reset_usage_confirm: { en: "Reset this month's usage counter to $0? Use this only to correct billing cycle mismatches.", zh: '將本月用量歸零？僅在修正帳單週期不一致時使用。' },
+  llm_diagnostics: { en: 'AI service diagnostics', zh: 'AI 服務診斷' },
+  llm_diagnostics_sub: { en: 'Runs a tiny live request through the configured provider and reports the exact failure reason for administrators.', zh: '用目前設定送出一個極小的即時請求，協助管理員判斷失敗原因。' },
+  run_diagnostics: { en: 'Run diagnostics', zh: '執行診斷' },
+  diagnostic_ok: { en: 'AI provider responded successfully.', zh: 'AI 供應商回應正常。' },
+  diagnostic_failed: { en: 'AI provider check failed.', zh: 'AI 供應商檢查失敗。' },
+  diagnostic_code: { en: 'Code', zh: '代碼' },
+  diagnostic_provider: { en: 'Provider', zh: '供應商' },
+  diagnostic_model: { en: 'Model', zh: '模型' },
+  diagnostic_status: { en: 'Upstream status', zh: '上游狀態' },
+  diagnostic_retryable: { en: 'Retryable', zh: '可重試' },
+  diagnostic_detail: { en: 'Provider detail', zh: '供應商細節' },
 
   // Pilot readiness
   readiness_title: { en: 'Pilot readiness checklist', zh: '試用準備檢查表' },
@@ -2109,6 +2120,8 @@ function LlmConfigView({ t }) {
   const [err, setErr] = useState(null);
   const [saving, setSaving] = useState(false);
   const [ok, setOk] = useState(null);
+  const [diagnosing, setDiagnosing] = useState(false);
+  const [diagnostic, setDiagnostic] = useState(null);
 
   // Editable local state
   const [provider, setProvider] = useState('anthropic');
@@ -2165,6 +2178,28 @@ function LlmConfigView({ t }) {
       await load();
     } catch (e) { setErr(e.message); }
     finally { setSaving(false); }
+  }
+
+  async function runDiagnostics() {
+    setDiagnosing(true);
+    setErr(null);
+    setDiagnostic(null);
+    try {
+      const result = await api.post('/api/admin/llm-config/diagnostics', {});
+      setDiagnostic(result);
+    } catch (e) {
+      setDiagnostic({
+        ok: false,
+        code: e.code || 'diagnostic_failed',
+        message: e.message,
+        detail: e.data?.error?.detail,
+        provider: e.data?.error?.provider,
+        upstreamStatus: e.data?.error?.upstreamStatus || e.status,
+        retryable: e.data?.error?.retryable,
+      });
+    } finally {
+      setDiagnosing(false);
+    }
   }
 
   const PROVIDERS = [
@@ -2317,6 +2352,48 @@ function LlmConfigView({ t }) {
           </div>
         </div>
 
+        <div className="card" style={{ padding: 24, marginBottom: 20 }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, marginBottom: diagnostic ? 14 : 0 }}>
+            <div>
+              <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 4 }}>{t('llm_diagnostics')}</div>
+              <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45 }}>{t('llm_diagnostics_sub')}</div>
+            </div>
+            <button onClick={runDiagnostics} disabled={diagnosing || saving}
+              style={{ padding: '8px 14px', borderRadius: 980, border: 'none',
+                       background: diagnosing ? T.grayDark : T.gray, color: T.inkSoft,
+                       fontSize: 12, fontWeight: 600, cursor: diagnosing ? 'wait' : 'pointer',
+                       display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+              <Activity size={12} /> {diagnosing ? t('working') : t('run_diagnostics')}
+            </button>
+          </div>
+
+          {diagnostic && (
+            <div style={{ padding: 14, borderRadius: 10,
+                          background: diagnostic.ok ? T.greenTint : T.redTint,
+                          color: diagnostic.ok ? T.green : T.red,
+                          fontSize: 12, lineHeight: 1.55 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, marginBottom: 8 }}>
+                {diagnostic.ok ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
+                {diagnostic.ok ? t('diagnostic_ok') : t('diagnostic_failed')}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, color: T.inkSoft }}>
+                <DiagnosticKV label={t('diagnostic_code')} value={diagnostic.code} />
+                <DiagnosticKV label={t('diagnostic_provider')} value={diagnostic.provider || provider} />
+                <DiagnosticKV label={t('diagnostic_model')} value={diagnostic.model || defaultModel || 'provider default'} />
+                <DiagnosticKV label={t('diagnostic_status')} value={diagnostic.upstreamStatus || 'OK'} />
+                {diagnostic.retryable !== undefined && <DiagnosticKV label={t('diagnostic_retryable')} value={diagnostic.retryable ? 'yes' : 'no'} />}
+              </div>
+              {(diagnostic.message || diagnostic.detail) && (
+                <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: 'rgba(255,255,255,0.62)', color: T.inkSoft, wordBreak: 'break-word' }}>
+                  <div style={{ fontWeight: 700, color: T.inkMuted, fontSize: 10, textTransform: 'uppercase', marginBottom: 4 }}>{t('diagnostic_detail')}</div>
+                  {diagnostic.message}
+                  {diagnostic.detail && <div style={{ marginTop: 5, fontFamily: 'Consolas, monospace', fontSize: 11 }}>{diagnostic.detail}</div>}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         {err && <ErrorBar message={err} />}
         {ok && (
           <div style={{ padding: '10px 14px', background: T.greenTint, color: T.green,
@@ -2339,6 +2416,19 @@ function LlmConfigView({ t }) {
             {saving ? t('saving') : t('save')}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function DiagnosticKV({ label, value }) {
+  return (
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>
+        {label}
+      </div>
+      <div style={{ fontSize: 12, color: T.ink, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+        {value == null || value === '' ? '—' : String(value)}
       </div>
     </div>
   );

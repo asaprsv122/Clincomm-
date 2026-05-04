@@ -52,6 +52,19 @@ export interface LLMResponse {
   stop_reason: 'end_turn' | 'max_tokens' | 'other';
 }
 
+export type LLMErrorCode =
+  | 'llm_api_key_missing'
+  | 'llm_auth_error'
+  | 'llm_model_not_found'
+  | 'llm_rate_limited'
+  | 'llm_quota_exceeded'
+  | 'llm_overloaded'
+  | 'llm_provider_unavailable'
+  | 'llm_timeout'
+  | 'llm_network_error'
+  | 'llm_provider_error'
+  | 'llm_provider_unknown';
+
 // ─── Default models per provider (kept current as of April 2026) ───
 const DEFAULT_MODELS: Record<Provider, string> = {
   anthropic: 'claude-3-5-haiku-20241022',
@@ -75,14 +88,116 @@ export function resolveProvider(modelHint?: string): Provider {
   return envProvider;
 }
 
+function classifyLlmError(status: number, detail: string): LLMErrorCode {
+  const text = detail.toLowerCase();
+  if (status === 401 || status === 403 || text.includes('invalid x-api-key') || text.includes('authentication_error') || text.includes('invalid api key')) {
+    return 'llm_auth_error';
+  }
+  if (status === 404 || text.includes('not_found_error') || text.includes('model_not_found') || text.includes('model:')) {
+    return 'llm_model_not_found';
+  }
+  if (status === 429) {
+    if (text.includes('quota') || text.includes('credit') || text.includes('billing') || text.includes('balance') || text.includes('insufficient')) {
+      return 'llm_quota_exceeded';
+    }
+    return 'llm_rate_limited';
+  }
+  if (status === 529 || text.includes('overloaded') || text.includes('capacity')) {
+    return 'llm_overloaded';
+  }
+  if (status === 502 || status === 503 || status === 504 || status >= 500) {
+    return 'llm_provider_unavailable';
+  }
+  return 'llm_provider_error';
+}
+
+function isRetryableLlmError(code: LLMErrorCode): boolean {
+  return [
+    'llm_rate_limited',
+    'llm_overloaded',
+    'llm_provider_unavailable',
+    'llm_timeout',
+    'llm_network_error',
+  ].includes(code);
+}
+
+function httpStatusForLlmError(error: LLMError): number {
+  if (error.code === 'llm_rate_limited' || error.code === 'llm_quota_exceeded') return 429;
+  if (error.code === 'llm_timeout') return 504;
+  return 503;
+}
+
+async function fetchWithLlmTimeout(provider: Provider, url: string, init: RequestInit): Promise<Response> {
+  const timeoutMs = Number(process.env.LLM_FETCH_TIMEOUT_MS || 60_000);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new LLMError(504, `${provider} API timed out after ${timeoutMs}ms`, provider, 'llm_timeout', true);
+    }
+    throw new LLMError(502, `${provider} API network error: ${err?.message || String(err)}`, provider, 'llm_network_error', true);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function throwLlmUpstreamError(provider: Provider, status: number, detail: string): never {
+  const code = classifyLlmError(status, detail);
+  const label = provider === 'anthropic' ? 'Anthropic' : provider === 'openai' ? 'OpenAI' : 'Google';
+  throw new LLMError(status, `${label} API error: ${detail}`, provider, code, isRetryableLlmError(code));
+}
+
+export function publicLlmErrorMessage(error: LLMError): string {
+  switch (error.code) {
+    case 'llm_api_key_missing':
+      return 'The institution AI API key is not configured.';
+    case 'llm_auth_error':
+      return 'The institution AI API key was rejected by the provider.';
+    case 'llm_model_not_found':
+      return 'The configured AI model is not available from the selected provider.';
+    case 'llm_rate_limited':
+      return 'The AI provider is rate limiting requests. Please retry shortly.';
+    case 'llm_quota_exceeded':
+      return 'The AI provider account has reached its quota or billing limit.';
+    case 'llm_overloaded':
+      return 'The AI provider is currently overloaded. Please retry shortly.';
+    case 'llm_provider_unavailable':
+      return 'The AI provider is temporarily unavailable.';
+    case 'llm_timeout':
+      return 'The AI provider request timed out.';
+    case 'llm_network_error':
+      return 'The server could not reach the AI provider.';
+    default:
+      return 'The AI provider returned an error.';
+  }
+}
+
+export function llmErrorHttpResponse(error: LLMError) {
+  return {
+    status: httpStatusForLlmError(error),
+    body: {
+      error: {
+        code: error.code,
+        message: publicLlmErrorMessage(error),
+        provider: error.provider,
+        upstreamStatus: error.status,
+        retryable: error.retryable,
+        detail: error.message.slice(0, 1000),
+      },
+    },
+  };
+}
+
 // ═════════════════════════════════════════════════════════════
 // ANTHROPIC
 // ═════════════════════════════════════════════════════════════
 async function callAnthropic(req: LLMRequest, apiKey: string): Promise<LLMResponse> {
-  if (!apiKey) throw new LLMError(500, 'No Anthropic API key provided', 'anthropic');
+  if (!apiKey) throw new LLMError(500, 'No Anthropic API key provided', 'anthropic', 'llm_api_key_missing', false);
   const model = req.model || DEFAULT_MODELS.anthropic;
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await fetchWithLlmTimeout('anthropic', 'https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -100,7 +215,7 @@ async function callAnthropic(req: LLMRequest, apiKey: string): Promise<LLMRespon
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new LLMError(res.status, `Anthropic API error: ${errText}`, 'anthropic');
+    throwLlmUpstreamError('anthropic', res.status, errText);
   }
 
   const data = await res.json() as any;
@@ -121,14 +236,14 @@ async function callAnthropic(req: LLMRequest, apiKey: string): Promise<LLMRespon
 // OPENAI — translate to chat completions, then back to Anthropic shape
 // ═════════════════════════════════════════════════════════════
 async function callOpenAI(req: LLMRequest, apiKey: string): Promise<LLMResponse> {
-  if (!apiKey) throw new LLMError(500, 'No OpenAI API key provided', 'openai');
+  if (!apiKey) throw new LLMError(500, 'No OpenAI API key provided', 'openai', 'llm_api_key_missing', false);
   const model = req.model || DEFAULT_MODELS.openai;
 
   const messages: Array<{ role: string; content: string }> = [];
   if (req.system) messages.push({ role: 'system', content: req.system });
   for (const m of req.messages) messages.push(m);
 
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+  const res = await fetchWithLlmTimeout('openai', 'https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -144,7 +259,7 @@ async function callOpenAI(req: LLMRequest, apiKey: string): Promise<LLMResponse>
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new LLMError(res.status, `OpenAI API error: ${errText}`, 'openai');
+    throwLlmUpstreamError('openai', res.status, errText);
   }
 
   const data = await res.json() as any;
@@ -167,7 +282,7 @@ async function callOpenAI(req: LLMRequest, apiKey: string): Promise<LLMResponse>
 // GOOGLE GEMINI
 // ═════════════════════════════════════════════════════════════
 async function callGoogle(req: LLMRequest, apiKey: string): Promise<LLMResponse> {
-  if (!apiKey) throw new LLMError(500, 'No Google API key provided', 'google');
+  if (!apiKey) throw new LLMError(500, 'No Google API key provided', 'google', 'llm_api_key_missing', false);
   const model = req.model || DEFAULT_MODELS.google;
 
   const contents = req.messages.map(m => ({
@@ -188,7 +303,7 @@ async function callGoogle(req: LLMRequest, apiKey: string): Promise<LLMResponse>
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
-  const res = await fetch(url, {
+  const res = await fetchWithLlmTimeout('google', url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body: JSON.stringify(body),
@@ -196,7 +311,7 @@ async function callGoogle(req: LLMRequest, apiKey: string): Promise<LLMResponse>
 
   if (!res.ok) {
     const errText = await res.text();
-    throw new LLMError(res.status, `Google API error: ${errText}`, 'google');
+    throwLlmUpstreamError('google', res.status, errText);
   }
 
   const data = await res.json() as any;
@@ -219,7 +334,13 @@ async function callGoogle(req: LLMRequest, apiKey: string): Promise<LLMResponse>
 // Public API
 // ═════════════════════════════════════════════════════════════
 export class LLMError extends Error {
-  constructor(public status: number, message: string, public provider: Provider) {
+  constructor(
+    public status: number,
+    message: string,
+    public provider: Provider,
+    public code: LLMErrorCode = 'llm_provider_error',
+    public retryable: boolean = isRetryableLlmError(code),
+  ) {
     super(message);
   }
 }
@@ -246,7 +367,7 @@ export async function callLLM(req: LLMRequest, opts: CallLLMOptions): Promise<LL
     case 'openai':    return callOpenAI(req, opts.apiKey);
     case 'google':    return callGoogle(req, opts.apiKey);
     default:
-      throw new LLMError(500, `Unknown provider: ${opts.provider}`, opts.provider);
+      throw new LLMError(500, `Unknown provider: ${opts.provider}`, opts.provider, 'llm_provider_unknown', false);
   }
 }
 

@@ -7,7 +7,7 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { audit } from '../middleware/audit.js';
 import { decryptField } from '../lib/crypto.js';
 import { DEFAULT_EVALUATION_VERSION, getScenarioDefinition } from '../lib/scenarios.js';
-import { callLLM, estimateCost, LLMError, providerForModel, type Provider } from '../lib/llm.js';
+import { callLLM, estimateCost, LLMError, llmErrorHttpResponse, providerForModel, type Provider } from '../lib/llm.js';
 import {
   EvaluationSchema,
   TranscriptSchema,
@@ -219,11 +219,8 @@ Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement,
     res.json({ evaluation, evaluationToken, model: response.model });
   } catch (err) {
     if (err instanceof LLMError) {
-      next(new HttpError(
-        err.status >= 400 && err.status < 600 ? err.status : 502,
-        err.message,
-        `${err.provider}_llm_error`,
-      ));
+      const response = llmErrorHttpResponse(err);
+      res.status(response.status).json(response.body);
       return;
     }
     next(err);
