@@ -242,6 +242,12 @@ const STRINGS = {
   rag_upload_title: { en: 'Upload RAG PDFs', zh: '上傳 RAG PDF' },
   rag_upload_hint: { en: 'Use this for teacher-approved literature. The PDF text will be extracted, chunked, and stored inside this school tenant.', zh: '請上傳教師已確認可用的文獻。系統會抽取 PDF 文字、切段，並存到本校租戶。' },
   rag_files: { en: 'PDF files', zh: 'PDF 檔案' },
+  rag_selected_files: { en: 'Selected files', zh: '已選檔案' },
+  rag_original_filename: { en: 'Original file name', zh: '原始檔名' },
+  rag_saved_title: { en: 'Saved literature title', zh: '儲存文獻標題' },
+  rag_file_size: { en: 'Size', zh: '大小' },
+  rag_file_name_hint: { en: 'Check titles before upload. These are the names shown later in citations and the library table.', zh: '上傳前請確認標題；之後文獻庫與 AI 引用會顯示這個名稱。' },
+  rag_invalid_pdf: { en: 'Only PDF files can be uploaded.', zh: '只能上傳 PDF 檔案。' },
   rag_auto_approve: { en: 'Enable for AI immediately after upload', zh: '上傳後立即啟用給 AI 使用' },
   rag_specialty: { en: 'Specialty', zh: '科別' },
   rag_category: { en: 'Category', zh: '分類' },
@@ -1073,6 +1079,150 @@ function RagStatusBadge({ status, t }) {
   return <span style={{ padding: '3px 8px', borderRadius: 999, background: bg, color, fontSize: 10, fontWeight: 700 }}>{ragStatusLabel(status, t)}</span>;
 }
 
+const RAG_SPECIALTY_OPTIONS = [
+  ['psychiatry', '精神科 / Psychiatry'],
+  ['emergency', '急診醫學 / Emergency'],
+  ['internal', '內科 / Internal Medicine'],
+  ['surgery', '外科 / Surgery'],
+  ['obgyn', '婦產科 / OB-GYN'],
+  ['pediatrics', '兒科 / Pediatrics'],
+  ['family', '家庭醫學 / Family Medicine'],
+  ['neurology', '神經科 / Neurology'],
+  ['palliative', '安寧緩和 / Palliative Care'],
+  ['critical', '重症醫學 / Critical Care'],
+];
+
+const RAG_CATEGORY_OPTIONS = {
+  psychiatry: [
+    ['general', '一般精神科 / General'],
+    ['depression', '憂鬱 / Depression'],
+    ['anxiety', '焦慮 / Anxiety'],
+    ['psychosis', '思覺失調 / Psychosis'],
+    ['substance', '物質使用 / Substance Use'],
+    ['bipolar', '躁鬱 / Bipolar'],
+    ['ptsd', '創傷 / PTSD'],
+    ['eating', '飲食疾患 / Eating'],
+    ['personality', '人格疾患 / Personality'],
+    ['crisis', '危機與自殺風險 / Crisis'],
+    ['perinatal', '周產期 / Perinatal'],
+    ['geriatric', '老年精神 / Geriatric'],
+    ['behavioral', '行為成癮 / Behavioral Addiction'],
+  ],
+  emergency: [
+    ['general', '一般急診 / General'],
+    ['cardiac', '胸痛心臟 / Cardiac'],
+    ['trauma', '創傷 / Trauma'],
+    ['bad_news', '壞消息告知 / Bad News'],
+    ['intox_er', '酒精或藥物中毒 / Intoxication'],
+    ['stroke', '中風 / Stroke'],
+    ['respiratory', '呼吸 / Respiratory'],
+    ['overdose', '過量用藥 / Overdose'],
+    ['assault', '性侵照護 / Assault Care'],
+    ['pain', '疼痛 / Pain'],
+    ['obstetric_er', '產科急症 / Obstetric ER'],
+    ['geriatric_er', '老年急症 / Geriatric ER'],
+    ['sepsis', '敗血症 / Sepsis'],
+  ],
+  internal: [
+    ['general', '一般內科 / General'],
+    ['chronic_mgmt', '慢性病管理 / Chronic Management'],
+    ['respiratory', '呼吸 / Respiratory'],
+    ['med_safety', '用藥安全 / Medication Safety'],
+    ['renal', '腎臟 / Renal'],
+    ['liver', '肝膽 / Liver'],
+    ['infectious', '感染 / Infectious'],
+    ['diagnostic', '診斷溝通 / Diagnostic'],
+    ['sensitive', '敏感議題 / Sensitive'],
+  ],
+  surgery: [
+    ['general', '一般外科 / General'],
+    ['consent', '知情同意 / Consent'],
+    ['bad_news', '壞消息告知 / Bad News'],
+    ['preop', '術前 / Pre-op'],
+    ['postop', '術後 / Post-op'],
+    ['acute_abdomen', '急腹症 / Acute Abdomen'],
+    ['vascular', '血管 / Vascular'],
+    ['surg_trauma', '外科創傷 / Surgical Trauma'],
+    ['discharge', '出院 / Discharge'],
+  ],
+  obgyn: [
+    ['general', '一般婦產科 / General'],
+    ['prenatal', '產前 / Prenatal'],
+    ['labor', '生產 / Labor'],
+    ['postpartum', '產後 / Postpartum'],
+    ['preg_loss', '流產與失落 / Pregnancy Loss'],
+    ['fertility', '生育 / Fertility'],
+    ['contraception', '避孕 / Contraception'],
+    ['gynecology', '婦科 / Gynecology'],
+    ['menopause', '更年期 / Menopause'],
+  ],
+  pediatrics: [
+    ['general', '一般兒科 / General'],
+    ['peds_counsel', '兒科衛教 / Counseling'],
+    ['peds_acute', '兒科急症 / Acute'],
+    ['neonatal', '新生兒 / Neonatal'],
+    ['development', '發展 / Development'],
+    ['adolescent', '青少年 / Adolescent'],
+    ['peds_chronic', '兒科慢性病 / Chronic'],
+    ['peds_safety', '兒童安全 / Safety'],
+  ],
+  family: [
+    ['general', '一般家醫 / General'],
+    ['preventive', '預防醫學 / Preventive'],
+    ['chronic_mgmt', '慢性病管理 / Chronic Management'],
+    ['care_access', '照護可近性 / Care Access'],
+    ['caregiver', '照顧者 / Caregiver'],
+    ['sensitive', '敏感議題 / Sensitive'],
+  ],
+  neurology: [
+    ['general', '一般神經科 / General'],
+    ['stroke', '中風 / Stroke'],
+    ['seizure', '癲癇 / Seizure'],
+    ['headache', '頭痛 / Headache'],
+    ['movement', '動作障礙 / Movement'],
+    ['cognitive', '認知 / Cognitive'],
+    ['neuro_rehab', '神經復健 / Neuro Rehab'],
+    ['neuromuscular', '神經肌肉 / Neuromuscular'],
+  ],
+  palliative: [
+    ['general', '一般安寧 / General'],
+    ['family_mtg', '家庭會議 / Family Meeting'],
+    ['hospice', '安寧 / Hospice'],
+    ['prognosis', '預後 / Prognosis'],
+    ['advance_care', '預立照護 / Advance Care'],
+    ['symptom_pall', '症狀緩和 / Symptom Care'],
+    ['spiritual', '靈性照護 / Spiritual'],
+    ['peds_pall', '兒科安寧 / Pediatric Palliative'],
+  ],
+  critical: [
+    ['general', '一般重症 / General'],
+    ['ventilator', '呼吸器 / Ventilator'],
+    ['icu_delirium', 'ICU 譫妄 / ICU Delirium'],
+    ['neurocritical', '神經重症 / Neurocritical'],
+    ['organ_support', '器官支持 / Organ Support'],
+    ['icu_recovery', 'ICU 復原 / ICU Recovery'],
+    ['family_mtg', '家庭會議 / Family Meeting'],
+  ],
+};
+
+function ragCategoryOptionsFor(specialty) {
+  return RAG_CATEGORY_OPTIONS[specialty] || [['general', '一般 / General']];
+}
+
+function deriveRagTitle(fileName) {
+  return String(fileName || '')
+    .replace(/\.pdf$/i, '')
+    .replace(/\.pdf-/gi, '-')
+    .trim() || 'Uploaded PDF';
+}
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes)) return '-';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 function RagSourcesView({ t }) {
   const [sources, setSources] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
@@ -1206,9 +1356,11 @@ function RagSourcesView({ t }) {
   );
 }
 
-async function uploadRagPdf(file, form) {
+async function uploadRagPdf(fileRow, form) {
+  const file = fileRow.file;
   const params = new URLSearchParams({
     filename: file.name,
+    title: fileRow.title.trim() || deriveRagTitle(file.name),
     specialty: form.specialty.trim() || 'psychiatry',
     category: form.category.trim() || 'general',
     tags: form.tags.trim() || 'psychiatry,pdf',
@@ -1239,23 +1391,52 @@ async function uploadRagPdf(file, form) {
 }
 
 function RagUploadModal({ t, onClose, onUploaded }) {
-  const [files, setFiles] = useState([]);
+  const [fileRows, setFileRows] = useState([]);
   const [form, setForm] = useState({ specialty: 'psychiatry', category: 'general', tags: 'psychiatry,pdf', approve: true });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const categoryOptions = ragCategoryOptionsFor(form.specialty);
+
+  const setSpecialty = (specialty) => {
+    const nextCategories = ragCategoryOptionsFor(specialty);
+    const categoryStillValid = nextCategories.some(([value]) => value === form.category);
+    setForm({
+      ...form,
+      specialty,
+      category: categoryStillValid ? form.category : nextCategories[0]?.[0] || 'general',
+    });
+  };
+
+  const chooseFiles = (selectedFiles) => {
+    const rows = Array.from(selectedFiles || []).map((file) => ({
+      id: `${file.name}-${file.size}-${file.lastModified}`,
+      file,
+      title: deriveRagTitle(file.name),
+    }));
+    setFileRows(rows);
+    setError('');
+  };
+
+  const updateFileTitle = (id, title) => {
+    setFileRows((rows) => rows.map((row) => row.id === id ? { ...row, title } : row));
+  };
 
   const submit = async () => {
-    if (files.length === 0) {
+    if (fileRows.length === 0) {
       setError(t('rag_files'));
+      return;
+    }
+    if (fileRows.some((row) => !row.file.name.toLowerCase().endsWith('.pdf'))) {
+      setError(t('rag_invalid_pdf'));
       return;
     }
     setSubmitting(true);
     setError('');
     try {
-      for (const file of files) {
-        await uploadRagPdf(file, form);
+      for (const row of fileRows) {
+        await uploadRagPdf(row, form);
       }
-      onUploaded(files.length);
+      onUploaded(fileRows.length);
     } catch (e) {
       setError(e.message || t('rag_upload_error'));
     } finally {
@@ -1268,12 +1449,45 @@ function RagUploadModal({ t, onClose, onUploaded }) {
       <InfoCallout>{t('rag_upload_hint')}</InfoCallout>
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 6 }}>{t('rag_files')}</div>
-        <input type="file" accept="application/pdf,.pdf" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))}
+        <input type="file" accept="application/pdf,.pdf" multiple onChange={(e) => chooseFiles(e.target.files)}
           style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${T.grayDark}`, background: T.white, fontSize: 13 }} />
       </div>
+      {fileRows.length > 0 && (
+        <div style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 8 }}>
+            <div style={{ fontSize: 12, color: T.ink, fontWeight: 600 }}>{t('rag_selected_files')}</div>
+            <div style={{ fontSize: 11, color: T.inkMuted }}>{t('rag_file_name_hint')}</div>
+          </div>
+          <div style={{ border: `1px solid ${T.grayDark}`, borderRadius: 10, overflow: 'hidden' }}>
+            {fileRows.map((row, index) => {
+              const invalid = !row.file.name.toLowerCase().endsWith('.pdf');
+              return (
+                <div key={row.id} style={{ padding: 12, borderTop: index ? `1px solid ${T.grayDark}` : 'none', background: invalid ? T.redTint : T.white }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 96px', gap: 10, alignItems: 'start' }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: 10, color: T.inkMuted, fontWeight: 600, marginBottom: 4 }}>{t('rag_original_filename')}</div>
+                      <div style={{ fontSize: 12, color: invalid ? T.red : T.inkSoft, overflowWrap: 'anywhere' }}>{row.file.name}</div>
+                    </div>
+                    <div style={{ textAlign: 'right', fontSize: 11, color: T.inkMuted }}>
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('rag_file_size')}</div>
+                      {formatFileSize(row.file.size)}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 10 }}>
+                    <div style={{ fontSize: 10, color: T.inkMuted, fontWeight: 600, marginBottom: 4 }}>{t('rag_saved_title')}</div>
+                    <input value={row.title} onChange={(e) => updateFileTitle(row.id, e.target.value)}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: `1px solid ${invalid ? T.red : T.grayDark}`, background: T.white, fontSize: 13, outline: 'none' }} />
+                    {invalid && <div style={{ color: T.red, fontSize: 11, marginTop: 6 }}>{t('rag_invalid_pdf')}</div>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
-        <TextField label={t('rag_specialty')} value={form.specialty} onChange={(specialty) => setForm({ ...form, specialty })} />
-        <TextField label={t('rag_category')} value={form.category} onChange={(category) => setForm({ ...form, category })} />
+        <SelectField label={t('rag_specialty')} value={form.specialty} onChange={setSpecialty} options={RAG_SPECIALTY_OPTIONS} />
+        <SelectField label={t('rag_category')} value={form.category} onChange={(category) => setForm({ ...form, category })} options={categoryOptions} />
       </div>
       <TextField label={t('rag_tags')} value={form.tags} onChange={(tags) => setForm({ ...form, tags })} />
       <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: T.inkSoft, marginTop: 4 }}>
@@ -1281,7 +1495,7 @@ function RagUploadModal({ t, onClose, onUploaded }) {
         {t('rag_auto_approve')}
       </label>
       {error && <ErrorBar message={error} />}
-      <ModalActions onCancel={onClose} onSubmit={submit} submitting={submitting} disabled={files.length === 0} submitLabel={t('import_btn')} t={t} />
+      <ModalActions onCancel={onClose} onSubmit={submit} submitting={submitting} disabled={fileRows.length === 0} submitLabel={t('import_btn')} t={t} />
     </Modal>
   );
 }
