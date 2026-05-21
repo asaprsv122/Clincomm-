@@ -24,7 +24,8 @@
     "verify:pilot-v3": "node scripts/verify-pilot-v3.mjs",
     "test:pilot-flow": "tsx scripts/integration-pilot-flow.ts",
     "verify:pilot-v4": "node scripts/verify-pilot-v4.mjs",
-    "verify:pilot-v5": "node scripts/verify-pilot-v5.mjs"
+    "verify:pilot-v5": "node scripts/verify-pilot-v5.mjs",
+    "rag:import:pdfs": "tsx scripts/import-rag-pdfs.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
@@ -35,6 +36,7 @@
     "exceljs": "^4.4.0",
     "express": "^4.21.1",
     "jose": "^5.9.6",
+    "pdf-parse": "^2.4.5",
     "pdfkit": "^0.15.1",
     "pino": "^9.5.0",
     "pino-http": "^10.3.0",

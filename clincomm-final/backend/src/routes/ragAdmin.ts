@@ -1,10 +1,11 @@
-import { Router } from 'express';
+import { Router, raw } from 'express';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { audit } from '../middleware/audit.js';
 import { retrieveChunks, citationForChunk } from '../lib/ragRetriever.js';
+import { buildRagChunks, buildUploadedSourceHash, extractPdfText, titleFromFilename } from '../lib/ragImport.js';
 
 export const ragAdminRouter = Router();
 
@@ -61,6 +62,39 @@ const createSourceSchema = z.object({
 
 const statusNoteSchema = z.object({
   notes: cleanOptionalString(5000),
+});
+
+const queryBoolean = z.preprocess((value) => {
+  if (value == null || value === '') return undefined;
+  if (typeof value === 'string') return ['1', 'true', 'yes', 'on'].includes(value.toLowerCase());
+  return value;
+}, z.boolean().default(false));
+
+const uploadPdfQuerySchema = z.object({
+  title: cleanOptionalString(300),
+  filename: cleanOptionalString(300),
+  sourceType: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).max(60).default('pdf')
+  ),
+  authors: cleanOptionalString(500),
+  year: z.preprocess(
+    (value) => (value === '' || value == null ? undefined : value),
+    z.coerce.number().int().min(1900).max(2100).optional()
+  ),
+  doi: cleanOptionalString(200),
+  pmid: cleanOptionalString(80),
+  url: cleanOptionalUrl,
+  license: cleanOptionalString(120),
+  abstract: cleanOptionalString(5000),
+  specialty: cleanOptionalString(50),
+  category: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().trim().min(1).max(80).default('general')
+  ),
+  tags: tagsSchema,
+  approve: queryBoolean,
+  maxChunks: z.coerce.number().int().min(1).max(5000).default(500),
 });
 
 function hashText(text: string): string {
@@ -238,6 +272,105 @@ ragAdminRouter.post('/sources', requireRole('EDUCATOR', 'ADMIN'), async (req, re
     res.status(201).json({ source });
   } catch (err) { next(err); }
 });
+
+ragAdminRouter.post(
+  '/sources/pdf',
+  requireRole('EDUCATOR', 'ADMIN'),
+  raw({ type: ['application/pdf', 'application/octet-stream'], limit: '25mb' }),
+  async (req, res, next) => {
+    try {
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        throw new HttpError(400, 'Upload a PDF file body', 'missing_pdf_body');
+      }
+
+      const body = uploadPdfQuerySchema.parse(req.query);
+      const filename = body.filename || (req.headers['x-file-name'] ? String(req.headers['x-file-name']) : '');
+      const title = body.title || titleFromFilename(filename);
+      const extracted = await extractPdfText(req.body);
+      const chunks = buildRagChunks({
+        title,
+        rawText: extracted.text,
+        specialty: body.specialty,
+        category: body.category,
+        tags: body.tags,
+        maxChunks: body.maxChunks,
+      });
+      if (chunks.length === 0) {
+        throw new HttpError(400, 'No readable text was found in this PDF', 'pdf_text_empty');
+      }
+
+      const fileHash = hashText(req.body.toString('base64'));
+      const sourceHash = buildUploadedSourceHash({ title, fileHash, extractedText: extracted.text });
+      const existing = await prisma.ragSource.findFirst({
+        where: { institutionId: req.auth!.institutionId, sourceHash },
+        select: { id: true, title: true, status: true },
+      });
+      if (existing) {
+        throw new HttpError(409, `This PDF is already in the RAG library: ${existing.title}`, 'duplicate_rag_source');
+      }
+
+      const now = new Date();
+      const status = body.approve ? 'APPROVED' : 'DRAFT';
+      const source = await prisma.$transaction(async (tx) => {
+        const created = await tx.ragSource.create({
+          data: {
+            institutionId: req.auth!.institutionId,
+            title,
+            sourceType: body.sourceType,
+            authors: body.authors,
+            year: body.year,
+            doi: body.doi,
+            pmid: body.pmid,
+            url: body.url,
+            license: body.license,
+            abstract: body.abstract,
+            specialty: body.specialty,
+            category: body.category,
+            tags: body.tags,
+            sourceHash,
+            status,
+            createdById: req.auth!.sub,
+            submittedAt: body.approve ? now : undefined,
+            approvedAt: body.approve ? now : undefined,
+            reviewedById: body.approve ? req.auth!.sub : undefined,
+          },
+        });
+
+        await tx.ragChunk.createMany({
+          data: chunks.map((chunk) => ({
+            sourceId: created.id,
+            institutionId: req.auth!.institutionId,
+            chunkIndex: chunk.chunkIndex,
+            title: chunk.title,
+            content: chunk.content,
+            contentHash: hashText(chunk.content),
+            specialty: chunk.specialty,
+            category: chunk.category,
+            tags: chunk.tags,
+            technique: chunk.technique,
+            status,
+          })),
+        });
+
+        return tx.ragSource.findUnique({
+          where: { id: created.id },
+          include: {
+            _count: { select: { chunks: true } },
+            createdBy: { select: { id: true, displayName: true, role: true } },
+            reviewedBy: { select: { id: true, displayName: true, role: true } },
+          },
+        });
+      });
+
+      await audit(req, 'admin.rag.source.upload_pdf', {
+        type: 'ragSource',
+        id: source?.id,
+        metadata: { chunks: chunks.length, pages: extracted.pages, status },
+      });
+      res.status(201).json({ source, extracted: { pages: extracted.pages, characters: extracted.text.length } });
+    } catch (err) { next(err); }
+  }
+);
 
 ragAdminRouter.post('/sources/:id/submit', requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
   try {

@@ -11,7 +11,7 @@ import {
   Home, Users, Link2, Shield, Menu, X as XIcon, Search, Plus, Upload,
   Download, Trash2, Copy, CheckCircle2, AlertTriangle, ArrowLeft,
   User as UserIcon, LogOut, Key, Server, Calendar, Brain, DollarSign, RefreshCw,
-  Languages, Activity, GraduationCap, UserPlus,
+  Languages, Activity, GraduationCap, UserPlus, BookOpen,
 } from 'lucide-react';
 import { api, tokens } from './lib/apiClient.js';
 import { useAuth } from './lib/AuthContext.jsx';
@@ -38,6 +38,7 @@ const STRINGS = {
   nav_cohorts: { en: 'Cohorts', zh: '班群' },
   nav_lti: { en: 'LTI Platforms', zh: 'LTI 平台' },
   nav_llm: { en: 'AI Provider', zh: 'AI 供應商' },
+  nav_rag: { en: 'RAG Library', zh: '文獻庫' },
   nav_issue_reports: { en: 'Issue Reports', zh: '問題回報' },
   nav_audit: { en: 'Audit Log', zh: '稽核日誌' },
   nav_privacy: { en: 'Data Requests', zh: '資料請求' },
@@ -234,6 +235,32 @@ const STRINGS = {
   diagnostic_retryable: { en: 'Retryable', zh: '可重試' },
   diagnostic_detail: { en: 'Provider detail', zh: '供應商細節' },
 
+  // RAG library
+  rag_title: { en: 'RAG library.', zh: '文獻庫。' },
+  rag_subtitle: { en: 'Upload approved clinical communication references. Only approved sources are used by AI replies and evaluations.', zh: '上傳已審核的臨床溝通文獻；只有已核准的來源會被 AI 回覆與評分參考。' },
+  rag_upload_pdf: { en: 'Upload PDF', zh: '上傳 PDF' },
+  rag_upload_title: { en: 'Upload RAG PDFs', zh: '上傳 RAG PDF' },
+  rag_upload_hint: { en: 'Use this for teacher-approved literature. The PDF text will be extracted, chunked, and stored inside this school tenant.', zh: '請上傳教師已確認可用的文獻。系統會抽取 PDF 文字、切段，並存到本校租戶。' },
+  rag_files: { en: 'PDF files', zh: 'PDF 檔案' },
+  rag_auto_approve: { en: 'Enable for AI immediately after upload', zh: '上傳後立即啟用給 AI 使用' },
+  rag_specialty: { en: 'Specialty', zh: '科別' },
+  rag_category: { en: 'Category', zh: '分類' },
+  rag_tags: { en: 'Tags', zh: '標籤' },
+  rag_no_sources: { en: 'No RAG sources yet.', zh: '尚未上傳文獻。' },
+  rag_status_all: { en: 'All statuses', zh: '所有狀態' },
+  rag_status_draft: { en: 'Draft', zh: '草稿' },
+  rag_status_in_review: { en: 'In review', zh: '審核中' },
+  rag_status_approved: { en: 'Approved', zh: '已核准' },
+  rag_status_deprecated: { en: 'Deprecated', zh: '已停用' },
+  rag_source: { en: 'Source', zh: '來源' },
+  rag_chunks: { en: 'Chunks', zh: '段落' },
+  rag_approve: { en: 'Approve', zh: '核准' },
+  rag_deprecate: { en: 'Disable', zh: '停用' },
+  rag_delete_confirm: { en: (name) => `Delete ${name}? Only draft or disabled sources can be deleted.`, zh: (name) => `確定刪除 ${name}？只有草稿或已停用的來源可以刪除。` },
+  rag_loaded_error: { en: 'Could not load RAG sources.', zh: '無法載入文獻庫。' },
+  rag_upload_error: { en: 'Could not upload PDF.', zh: '無法上傳 PDF。' },
+  rag_uploaded: { en: (n) => `Uploaded ${n} PDF(s).`, zh: (n) => `已上傳 ${n} 份 PDF。` },
+
   // Pilot readiness
   readiness_title: { en: 'Pilot readiness checklist', zh: '試用準備檢查表' },
   readiness_subtitle: { en: 'Use this before inviting a school cohort. It checks real tenant setup, not demo data.', zh: '邀請學校班級前使用；檢查真實租戶設定，而非展示資料。' },
@@ -426,6 +453,7 @@ export default function Admin() {
             : view === 'cohorts' ? <CohortsView t={t} />
             : view === 'lti' ? <LtiView t={t} />
             : view === 'llm' ? <LlmConfigView t={t} />
+            : view === 'rag' ? <RagSourcesView t={t} />
             : view === 'privacy' ? <PrivacyRequestsView t={t} />
             : view === 'issues' ? <IssueReportsView t={t} />
             : view === 'audit' ? <AuditView t={t} />
@@ -446,6 +474,7 @@ function Sidebar({ view, setView, user, institution, onClose, isDesktop, onLogou
     { id: 'cohorts', icon: GraduationCap, label: t('nav_cohorts') },
     { id: 'lti', icon: Link2, label: t('nav_lti') },
     { id: 'llm', icon: Brain, label: t('nav_llm') },
+    { id: 'rag', icon: BookOpen, label: t('nav_rag') },
     { id: 'privacy', icon: Shield, label: t('nav_privacy') },
     { id: 'issues', icon: AlertTriangle, label: t('nav_issue_reports') },
     { id: 'audit', icon: Activity, label: t('nav_audit') },
@@ -1028,6 +1057,233 @@ function PrivacyStatusBadge({ status, t }) {
 }
 function MiniAction({ children, onClick, disabled, danger }) {
   return <button onClick={onClick} disabled={disabled} style={{ padding: '5px 9px', borderRadius: 999, border: 'none', background: danger ? T.redTint : T.gray, color: danger ? T.red : T.blueLink, fontSize: 11, fontWeight: 600, cursor: disabled ? 'wait' : 'pointer' }}>{children}</button>;
+}
+
+function ragStatusLabel(status, t) {
+  if (status === 'DRAFT') return t('rag_status_draft');
+  if (status === 'IN_REVIEW') return t('rag_status_in_review');
+  if (status === 'APPROVED') return t('rag_status_approved');
+  if (status === 'DEPRECATED') return t('rag_status_deprecated');
+  return status;
+}
+function RagStatusBadge({ status, t }) {
+  const tone = status === 'APPROVED' ? 'pass' : status === 'DEPRECATED' ? 'neutral' : 'warn';
+  const color = tone === 'pass' ? T.green : tone === 'warn' ? T.amber : T.inkMuted;
+  const bg = tone === 'pass' ? T.greenTint : tone === 'warn' ? T.amberTint : T.gray;
+  return <span style={{ padding: '3px 8px', borderRadius: 999, background: bg, color, fontSize: 10, fontWeight: 700 }}>{ragStatusLabel(status, t)}</span>;
+}
+
+function RagSourcesView({ t }) {
+  const [sources, setSources] = useState([]);
+  const [statusFilter, setStatusFilter] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [showUpload, setShowUpload] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams({ limit: '200' });
+      if (statusFilter) params.set('status', statusFilter);
+      const data = await api.get(`/api/admin/rag/sources?${params.toString()}`);
+      setSources(data.sources || []);
+    } catch (e) {
+      setError(e.message || t('rag_loaded_error'));
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter, t]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const updateSource = async (source, action) => {
+    setBusyId(source.id);
+    setError('');
+    setMessage('');
+    try {
+      await api.post(`/api/admin/rag/sources/${source.id}/${action}`, {});
+      await load();
+    } catch (e) {
+      setError(e.message || t('rag_loaded_error'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const deleteSource = async (source) => {
+    if (!window.confirm(t('rag_delete_confirm', source.title))) return;
+    setBusyId(source.id);
+    setError('');
+    setMessage('');
+    try {
+      await api.delete(`/api/admin/rag/sources/${source.id}`);
+      await load();
+    } catch (e) {
+      setError(e.message || t('rag_loaded_error'));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  return (
+    <div className="fade-up" style={{ padding: '32px 32px 48px' }}>
+      <div style={{ maxWidth: 1280, margin: '0 auto' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
+          <div>
+            <div className="kicker" style={{ marginBottom: 8 }}>{t('nav_rag')}</div>
+            <h1 className="display" style={{ fontSize: 32, margin: 0 }}>{t('rag_title')}</h1>
+            <p className="body" style={{ fontSize: 14, color: T.inkMuted, marginTop: 8, maxWidth: 760 }}>
+              {t('rag_subtitle')}
+            </p>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button onClick={load} disabled={loading} className="pill pill-outline" style={{ padding: '8px 14px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <RefreshCw size={13} /> {t('reload')}
+            </button>
+            <button onClick={() => setShowUpload(true)} className="pill pill-primary" style={{ padding: '8px 16px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Upload size={13} /> {t('rag_upload_pdf')}
+            </button>
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap' }}>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ padding: '9px 14px', background: T.gray, border: 'none', borderRadius: 10, fontSize: 13, color: T.ink }}>
+            <option value="">{t('rag_status_all')}</option>
+            <option value="DRAFT">{t('rag_status_draft')}</option>
+            <option value="IN_REVIEW">{t('rag_status_in_review')}</option>
+            <option value="APPROVED">{t('rag_status_approved')}</option>
+            <option value="DEPRECATED">{t('rag_status_deprecated')}</option>
+          </select>
+          <div style={{ alignSelf: 'center', fontSize: 12, color: T.inkMuted }}>
+            {sources.length} {t('nav_rag')}
+          </div>
+        </div>
+
+        {message && <div style={{ background: T.greenTint, color: T.green, padding: '10px 14px', borderRadius: 8, fontSize: 13, marginBottom: 10 }}>{message}</div>}
+        {error && <ErrorBar message={error} />}
+
+        <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: 12 }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 980 }}>
+              <thead>
+                <tr style={{ background: T.gray }}>
+                  <Th>{t('rag_source')}</Th><Th>{t('th_status')}</Th><Th>{t('rag_specialty')}</Th><Th>{t('rag_category')}</Th><Th>{t('rag_chunks')}</Th><Th>{t('privacy_created')}</Th><Th>{t('user_actions')}</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('loading')}</td></tr>
+                ) : sources.length === 0 ? (
+                  <tr><td colSpan={7} style={{ padding: 40, textAlign: 'center', color: T.inkMuted, fontSize: 13 }}>{t('rag_no_sources')}</td></tr>
+                ) : sources.map((source) => (
+                  <tr key={source.id} className="row-hover" style={{ borderTop: '1px solid rgba(0,0,0,0.05)', verticalAlign: 'top' }}>
+                    <Td><strong>{source.title}</strong><br /><span style={{ color: T.inkMuted }}>{source.sourceType || 'pdf'}{source.authors ? ` · ${source.authors}` : ''}</span></Td>
+                    <Td><RagStatusBadge status={source.status} t={t} /></Td>
+                    <Td color={T.inkMuted}>{source.specialty || 'general'}</Td>
+                    <Td color={T.inkMuted}>{source.category || 'general'}</Td>
+                    <Td>{source._count?.chunks ?? 0}</Td>
+                    <Td color={T.inkMuted}>{source.createdAt ? new Date(source.createdAt).toLocaleDateString() : '-'}</Td>
+                    <Td>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {source.status !== 'APPROVED' && <MiniAction disabled={busyId === source.id} onClick={() => updateSource(source, 'approve')}>{t('rag_approve')}</MiniAction>}
+                        {source.status !== 'DEPRECATED' && <MiniAction disabled={busyId === source.id} onClick={() => updateSource(source, 'deprecate')}>{t('rag_deprecate')}</MiniAction>}
+                        {['DRAFT', 'DEPRECATED'].includes(source.status) && <MiniAction danger disabled={busyId === source.id} onClick={() => deleteSource(source)}>{t('delete_user')}</MiniAction>}
+                      </div>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      {showUpload && <RagUploadModal t={t} onClose={() => setShowUpload(false)} onUploaded={(count) => { setShowUpload(false); setMessage(t('rag_uploaded', count)); load(); }} />}
+    </div>
+  );
+}
+
+async function uploadRagPdf(file, form) {
+  const params = new URLSearchParams({
+    filename: file.name,
+    specialty: form.specialty.trim() || 'psychiatry',
+    category: form.category.trim() || 'general',
+    tags: form.tags.trim() || 'psychiatry,pdf',
+    approve: form.approve ? 'true' : 'false',
+    maxChunks: '500',
+  });
+  const url = `${api.baseUrl()}/api/admin/rag/sources/pdf?${params.toString()}`;
+  const run = () => fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { ...api.authHeader(), 'Content-Type': 'application/pdf' },
+    body: file,
+  });
+  let res = await run();
+  if (res.status === 401) {
+    await api.refreshAuth();
+    res = await run();
+  }
+  const text = await res.text();
+  let data = {};
+  if (text) {
+    try { data = JSON.parse(text); } catch { data = { text }; }
+  }
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `POST /api/admin/rag/sources/pdf failed: ${res.status}`);
+  }
+  return data;
+}
+
+function RagUploadModal({ t, onClose, onUploaded }) {
+  const [files, setFiles] = useState([]);
+  const [form, setForm] = useState({ specialty: 'psychiatry', category: 'general', tags: 'psychiatry,pdf', approve: true });
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async () => {
+    if (files.length === 0) {
+      setError(t('rag_files'));
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    try {
+      for (const file of files) {
+        await uploadRagPdf(file, form);
+      }
+      onUploaded(files.length);
+    } catch (e) {
+      setError(e.message || t('rag_upload_error'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal title={t('rag_upload_title')} onClose={onClose} wide>
+      <InfoCallout>{t('rag_upload_hint')}</InfoCallout>
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 6 }}>{t('rag_files')}</div>
+        <input type="file" accept="application/pdf,.pdf" multiple onChange={(e) => setFiles(Array.from(e.target.files || []))}
+          style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${T.grayDark}`, background: T.white, fontSize: 13 }} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+        <TextField label={t('rag_specialty')} value={form.specialty} onChange={(specialty) => setForm({ ...form, specialty })} />
+        <TextField label={t('rag_category')} value={form.category} onChange={(category) => setForm({ ...form, category })} />
+      </div>
+      <TextField label={t('rag_tags')} value={form.tags} onChange={(tags) => setForm({ ...form, tags })} />
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: T.inkSoft, marginTop: 4 }}>
+        <input type="checkbox" checked={form.approve} onChange={(e) => setForm({ ...form, approve: e.target.checked })} />
+        {t('rag_auto_approve')}
+      </label>
+      {error && <ErrorBar message={error} />}
+      <ModalActions onCancel={onClose} onSubmit={submit} submitting={submitting} disabled={files.length === 0} submitLabel={t('import_btn')} t={t} />
+    </Modal>
+  );
 }
 
 function issueStatusLabel(status, t) {
