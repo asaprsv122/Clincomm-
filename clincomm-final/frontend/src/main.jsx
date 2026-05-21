@@ -91,12 +91,17 @@ const ORIGINAL_FETCH = window.fetch.bind(window);
 
 window.fetch = async (url, opts = {}) => {
   if (url === ANTHROPIC_ENDPOINT) {
-    const headers = { ...(opts.headers || {}), ...api.authHeader() };
+    const headers = {};
     if (PROXY_TOKEN) headers['X-Proxy-Token'] = PROXY_TOKEN;
-    return ORIGINAL_FETCH(`${BACKEND_BASE}/api/proxy/anthropic`, {
-      ...opts,
+
+    let body = opts.body;
+    if (typeof body === 'string') {
+      try { body = JSON.parse(body); } catch {}
+    }
+
+    return api.raw((opts.method || 'POST').toUpperCase(), '/api/proxy/anthropic', {
+      body,
       headers,
-      credentials: 'include',
     });
   }
   return ORIGINAL_FETCH(url, opts);

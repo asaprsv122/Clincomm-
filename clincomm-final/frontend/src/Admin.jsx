@@ -226,6 +226,7 @@ const STRINGS = {
   run_diagnostics: { en: 'Run diagnostics', zh: '執行診斷' },
   diagnostic_ok: { en: 'AI provider responded successfully.', zh: 'AI 供應商回應正常。' },
   diagnostic_failed: { en: 'AI provider check failed.', zh: 'AI 供應商檢查失敗。' },
+  diagnostic_auth_failed: { en: 'Login session expired.', zh: '登入狀態已過期。' },
   diagnostic_code: { en: 'Code', zh: '代碼' },
   diagnostic_provider: { en: 'Provider', zh: '供應商' },
   diagnostic_model: { en: 'Model', zh: '模型' },
@@ -2188,10 +2189,11 @@ function LlmConfigView({ t }) {
       const result = await api.post('/api/admin/llm-config/diagnostics', {});
       setDiagnostic(result);
     } catch (e) {
+      const authExpired = ['bad_token', 'no_token', 'bad_token_type'].includes(e.code);
       setDiagnostic({
         ok: false,
         code: e.code || 'diagnostic_failed',
-        message: e.message,
+        message: authExpired ? t('diagnostic_auth_failed') : e.message,
         detail: e.data?.error?.detail,
         provider: e.data?.error?.provider,
         upstreamStatus: e.data?.error?.upstreamStatus || e.status,
@@ -2374,7 +2376,7 @@ function LlmConfigView({ t }) {
                           fontSize: 12, lineHeight: 1.55 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, marginBottom: 8 }}>
                 {diagnostic.ok ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
-                {diagnostic.ok ? t('diagnostic_ok') : t('diagnostic_failed')}
+                {diagnostic.ok ? t('diagnostic_ok') : t(['bad_token', 'no_token', 'bad_token_type'].includes(diagnostic.code) ? 'diagnostic_auth_failed' : 'diagnostic_failed')}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, color: T.inkSoft }}>
                 <DiagnosticKV label={t('diagnostic_code')} value={diagnostic.code} />
