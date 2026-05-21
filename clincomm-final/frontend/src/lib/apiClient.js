@@ -174,6 +174,7 @@ export const api = {
   put: (path, body, opts) => request('PUT', path, { body, ...opts }),
   delete: (path, opts) => request('DELETE', path, opts),
   raw: (method, path, opts) => request(method, path, { ...opts, raw: true }),
+  refreshAuth: () => refreshAccessToken(),
 
   authHeader: () => {
     const token = tokens.getAccess();

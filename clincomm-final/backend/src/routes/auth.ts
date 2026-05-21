@@ -129,6 +129,14 @@ authRouter.post('/refresh', refreshLimiter, async (req, res, next) => {
       // sibling refresh token the attacker may also hold.
       const current = await prisma.authSession.findUnique({ where: { id: claims.sid } });
       if (current && current.userId === claims.sub && !current.revokedAt && current.refreshTokenHash !== presentedHash) {
+        const rotatedRecently = current.rotatedAt && (Date.now() - current.rotatedAt.getTime()) < 30_000;
+        if (rotatedRecently && current.expiresAt > nowClaim) {
+          const user = await prisma.user.findUnique({ where: { id: claims.sub } });
+          if (!user || !user.isActive) throw new HttpError(401, 'User not found or inactive');
+          const { accessToken } = await rotateAuthSessionTokens(user, current.id, req, res);
+          res.json({ accessToken });
+          return;
+        }
         await prisma.authSession.update({
           where: { id: current.id },
           data: { revokedAt: new Date() },

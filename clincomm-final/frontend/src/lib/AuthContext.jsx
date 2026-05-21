@@ -41,6 +41,39 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('clincomm:logout', onLogout);
   }, []);
 
+  // Keep active school sessions warm while the page is in use. Access tokens are
+  // intentionally short-lived, so we refresh before expiry instead of waiting
+  // for an in-session AI call or save request to discover a stale token.
+  useEffect(() => {
+    if (!user) return undefined;
+    let stopped = false;
+    let inFlight = false;
+
+    const keepAlive = async () => {
+      if (stopped || inFlight) return;
+      if (document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try { await api.refreshAuth(); } catch {}
+      finally { inFlight = false; }
+    };
+
+    const interval = window.setInterval(keepAlive, 10 * 60 * 1000);
+    const onFocus = () => { keepAlive(); };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') keepAlive();
+    };
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      stopped = true;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user?.id]);
+
   const login = useCallback(async ({ email, password, institutionShortCode }) => {
     const data = await api.post(
       '/api/auth/login',
