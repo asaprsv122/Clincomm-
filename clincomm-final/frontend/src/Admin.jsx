@@ -216,6 +216,9 @@ const STRINGS = {
   budget_hint: { en: "Students get a 429 error when this month's usage exceeds this.", zh: '當本月用量超過此上限時，學生會收到 429 錯誤。' },
   default_model: { en: 'Default model (optional)', zh: '預設模型（選填）' },
   model_blank_hint: { en: 'Blank = provider default.', zh: '留空 = 供應商預設值。' },
+  model_select_hint: { en: 'Choose from the list to avoid model-name typos.', zh: '從清單選擇，避免模型名稱打錯。' },
+  model_provider_default: { en: 'Provider default', zh: '供應商預設' },
+  model_current_custom: { en: (model) => `${model} (current custom)`, zh: (model) => `${model}（目前自訂）` },
   fallback_provider_label: { en: 'Backup provider', zh: '備用 AI 供應商' },
   fallback_subtitle: { en: 'Used only when the primary provider has a transient 500, timeout, overload, or network failure.', zh: '只在主要供應商暫時 500、逾時、過載或網路失敗時啟用。' },
   fallback_api_key_label: { en: 'Backup API key', zh: '備用 API key' },
@@ -2593,6 +2596,40 @@ function CopyRow({ label, value, t }) {
 // ─────────────────────────────────────────────────────────────
 // AI Provider config — per-institution API key + budget
 // ─────────────────────────────────────────────────────────────
+const MODEL_OPTIONS = {
+  anthropic: [
+    { value: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
+    { value: 'claude-sonnet-4-20250514', label: 'Claude Sonnet 4' },
+    { value: 'claude-3-7-sonnet-20250219', label: 'Claude 3.7 Sonnet' },
+    { value: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5' },
+    { value: 'claude-3-5-haiku-20241022', label: 'Claude 3.5 Haiku' },
+  ],
+  openai: [
+    { value: 'gpt-5.5', label: 'GPT-5.5' },
+    { value: 'gpt-5.4', label: 'GPT-5.4' },
+    { value: 'gpt-5.4-mini', label: 'GPT-5.4 mini' },
+    { value: 'gpt-5.4-nano', label: 'GPT-5.4 nano' },
+    { value: 'gpt-5.1', label: 'GPT-5.1' },
+    { value: 'gpt-5-mini', label: 'GPT-5 mini' },
+    { value: 'gpt-4o', label: 'GPT-4o' },
+    { value: 'gpt-4o-mini', label: 'GPT-4o mini' },
+  ],
+  google: [
+    { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+    { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+    { value: 'gemini-2.0-pro', label: 'Gemini 2.0 Pro' },
+    { value: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+  ],
+};
+
+function modelOptionsFor(provider, currentValue, t) {
+  const options = [{ value: '', label: t('model_provider_default') }, ...(MODEL_OPTIONS[provider] || [])];
+  if (currentValue && !options.some(option => option.value === currentValue)) {
+    options.push({ value: currentValue, label: t('model_current_custom', currentValue) });
+  }
+  return options;
+}
+
 function LlmConfigView({ t }) {
   const [cfg, setCfg] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -2711,6 +2748,11 @@ function LlmConfigView({ t }) {
   ];
   const selected = PROVIDERS.find(p => p.id === provider);
   const selectedFallback = PROVIDERS.find(p => p.id === fallbackProvider);
+  const primaryModelOptions = modelOptionsFor(provider, defaultModel, t);
+  const fallbackModelOptions = modelOptionsFor(fallbackProvider, fallbackModel, t);
+  const diagnosticModelValue = diagnostic?.model
+    || (diagnostic?.target === 'fallback' ? fallbackModel : defaultModel)
+    || t('model_provider_default');
 
   if (loading) return <LoadingState t={t} />;
 
@@ -2769,7 +2811,7 @@ function LlmConfigView({ t }) {
             {PROVIDERS.map(p => {
               const active = provider === p.id;
               return (
-                <button key={p.id} onClick={() => setProvider(p.id)}
+                <button key={p.id} onClick={() => { setProvider(p.id); setDefaultModel(''); }}
                   style={{ padding: 14, borderRadius: 10, border: active ? `2px solid ${T.blue}` : '1px solid rgba(0,0,0,0.08)',
                            background: active ? T.blueTint : T.white, cursor: 'pointer', textAlign: 'left',
                            transition: 'all 150ms' }}>
@@ -2827,7 +2869,7 @@ function LlmConfigView({ t }) {
             {PROVIDERS.map(p => {
               const active = fallbackProvider === p.id;
               return (
-                <button key={p.id} onClick={() => setFallbackProvider(p.id)}
+                <button key={p.id} onClick={() => { setFallbackProvider(p.id); setFallbackModel(''); }}
                   style={{ padding: 14, borderRadius: 10, border: active ? `2px solid ${T.blue}` : '1px solid rgba(0,0,0,0.08)',
                            background: active ? T.blueTint : T.white, cursor: 'pointer', textAlign: 'left',
                            transition: 'all 150ms' }}>
@@ -2874,12 +2916,16 @@ function LlmConfigView({ t }) {
               <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 4 }}>
                 {t('fallback_model')}
               </div>
-              <input type="text" value={fallbackModel} onChange={e => setFallbackModel(e.target.value)}
+              <select value={fallbackModel} onChange={e => setFallbackModel(e.target.value)}
                 style={{ width: '100%', padding: '10px 14px', borderRadius: 8,
                          border: `1px solid ${T.grayDark}`, background: T.gray, fontSize: 13,
-                         fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink }} />
+                         fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink }}>
+                {fallbackModelOptions.map(option => (
+                  <option key={option.value || 'default'} value={option.value}>{option.label}</option>
+                ))}
+              </select>
               <div className="caption" style={{ fontSize: 10, color: T.inkMuted, marginTop: 4 }}>
-                {t('model_blank_hint')}
+                {t('model_blank_hint')} {t('model_select_hint')}
               </div>
             </div>
           </div>
@@ -2910,12 +2956,16 @@ function LlmConfigView({ t }) {
               <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 4 }}>
                 {t('default_model')}
               </div>
-              <input type="text" value={defaultModel} onChange={e => setDefaultModel(e.target.value)}
+              <select value={defaultModel} onChange={e => setDefaultModel(e.target.value)}
                 style={{ width: '100%', padding: '10px 14px', borderRadius: 8,
                          border: `1px solid ${T.grayDark}`, background: T.gray, fontSize: 13,
-                         fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink }} />
+                         fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink }}>
+                {primaryModelOptions.map(option => (
+                  <option key={option.value || 'default'} value={option.value}>{option.label}</option>
+                ))}
+              </select>
               <div className="caption" style={{ fontSize: 10, color: T.inkMuted, marginTop: 4 }}>
-                {t('model_blank_hint')}
+                {t('model_blank_hint')} {t('model_select_hint')}
               </div>
             </div>
           </div>
@@ -2957,7 +3007,7 @@ function LlmConfigView({ t }) {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8, color: T.inkSoft }}>
                 <DiagnosticKV label={t('diagnostic_code')} value={diagnostic.code} />
                 <DiagnosticKV label={t('diagnostic_provider')} value={diagnostic.provider || provider} />
-                <DiagnosticKV label={t('diagnostic_model')} value={diagnostic.model || defaultModel || 'provider default'} />
+                <DiagnosticKV label={t('diagnostic_model')} value={diagnosticModelValue} />
                 <DiagnosticKV label={t('diagnostic_status')} value={diagnostic.upstreamStatus || 'OK'} />
                 {diagnostic.retryable !== undefined && <DiagnosticKV label={t('diagnostic_retryable')} value={diagnostic.retryable ? 'yes' : 'no'} />}
               </div>

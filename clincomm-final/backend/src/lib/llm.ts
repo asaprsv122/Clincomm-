@@ -62,6 +62,7 @@ export type LLMErrorCode =
   | 'llm_provider_unavailable'
   | 'llm_timeout'
   | 'llm_network_error'
+  | 'llm_output_limit_reached'
   | 'llm_provider_error'
   | 'llm_provider_unknown';
 
@@ -102,6 +103,15 @@ function classifyLlmError(status: number, detail: string): LLMErrorCode {
     }
     return 'llm_rate_limited';
   }
+  if (
+    text.includes('max_tokens or model output limit') ||
+    text.includes('max_output_tokens') ||
+    text.includes('max_completion_tokens') ||
+    text.includes('output limit was reached') ||
+    text.includes('ran out of tokens')
+  ) {
+    return 'llm_output_limit_reached';
+  }
   if (status === 529 || text.includes('overloaded') || text.includes('capacity')) {
     return 'llm_overloaded';
   }
@@ -123,6 +133,7 @@ export function isRetryableLlmError(code: LLMErrorCode): boolean {
 
 function httpStatusForLlmError(error: LLMError): number {
   if (error.code === 'llm_rate_limited' || error.code === 'llm_quota_exceeded') return 429;
+  if (error.code === 'llm_output_limit_reached') return 400;
   if (error.code === 'llm_timeout') return 504;
   return 503;
 }
@@ -169,6 +180,8 @@ export function publicLlmErrorMessage(error: LLMError): string {
       return 'The AI provider request timed out.';
     case 'llm_network_error':
       return 'The server could not reach the AI provider.';
+    case 'llm_output_limit_reached':
+      return 'The configured AI output limit is too low for this model.';
     default:
       return 'The AI provider returned an error.';
   }
@@ -496,6 +509,9 @@ const PRICING: Record<string, ModelPricing> = {
   'claude-sonnet-4-6':            { inputPerM: 3.00,  outputPerM: 15.00 },
   'claude-haiku-4-5-20251001':    { inputPerM: 0.80,  outputPerM: 4.00 },
   // OpenAI
+  'gpt-5.5':                      { inputPerM: 5.00,  outputPerM: 30.00 },
+  'gpt-5.4':                      { inputPerM: 2.50,  outputPerM: 15.00 },
+  'gpt-5.4-mini':                 { inputPerM: 0.75,  outputPerM: 4.50 },
   'gpt-4o':                       { inputPerM: 2.50,  outputPerM: 10.00 },
   'gpt-4o-mini':                  { inputPerM: 0.15,  outputPerM: 0.60 },
   'o3-mini':                      { inputPerM: 1.10,  outputPerM: 4.40 },

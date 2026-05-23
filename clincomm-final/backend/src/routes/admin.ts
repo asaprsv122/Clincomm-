@@ -979,6 +979,13 @@ const llmConfigSchema = z.object({
   clearFallbackKey: z.boolean().optional(),
 });
 
+function validationMaxTokensFor(provider: Provider): number {
+  // OpenAI reasoning models count hidden reasoning tokens against this limit.
+  // A 1-token probe can fail even with a valid key, so keep validation cheap
+  // but high enough to let the provider finish "OK".
+  return provider === 'openai' ? 256 : 32;
+}
+
 adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) => {
   try {
     const body = llmConfigSchema.parse(req.body);
@@ -1042,8 +1049,8 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
         await callLLM(
           {
             ...(modelForValidation ? { model: modelForValidation } : {}),
-            messages: [{ role: 'user', content: 'hi' }],
-            max_tokens: 1,
+            messages: [{ role: 'user', content: 'Reply OK.' }],
+            max_tokens: validationMaxTokensFor(providerToTest),
           },
           { provider: providerToTest, apiKey: body.apiKey }
         );
@@ -1065,8 +1072,8 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
         await callLLM(
           {
             ...(fallbackModelForValidation ? { model: fallbackModelForValidation } : {}),
-            messages: [{ role: 'user', content: 'hi' }],
-            max_tokens: 1,
+            messages: [{ role: 'user', content: 'Reply OK.' }],
+            max_tokens: validationMaxTokensFor(providerToTest),
           },
           { provider: providerToTest, apiKey: body.fallbackApiKey }
         );
@@ -1154,8 +1161,7 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
       {
         ...(model ? { model } : {}),
         messages: [{ role: 'user', content: 'Reply with OK.' }],
-        max_tokens: 4,
-        temperature: 0,
+        max_tokens: validationMaxTokensFor(provider),
       },
       { provider, apiKey },
     );
