@@ -111,7 +111,7 @@ function classifyLlmError(status: number, detail: string): LLMErrorCode {
   return 'llm_provider_error';
 }
 
-function isRetryableLlmError(code: LLMErrorCode): boolean {
+export function isRetryableLlmError(code: LLMErrorCode): boolean {
   return [
     'llm_rate_limited',
     'llm_overloaded',
@@ -356,6 +356,44 @@ export interface CallLLMOptions {
   apiKey: string;
 }
 
+export interface ResilientCallLLMOptions extends CallLLMOptions {
+  attempts?: number;
+  retryDelayMs?: number;
+  fallbackProvider?: Provider;
+  fallbackToDefaultModel?: boolean;
+}
+
+export interface ResilientLLMResponse {
+  response: LLMResponse;
+  provider: Provider;
+  fallbackUsed: boolean;
+  attempts: number;
+}
+
+export function isModelNotFoundLlmError(err: unknown): boolean {
+  if (!(err instanceof LLMError)) return false;
+  const msg = err.message.toLowerCase();
+  return err.code === 'llm_model_not_found'
+    || msg.includes('not_found_error')
+    || msg.includes('model:')
+    || msg.includes('model_not_found');
+}
+
+export function isTransientLlmError(err: unknown): boolean {
+  return err instanceof LLMError
+    && err.retryable
+    && ['llm_overloaded', 'llm_provider_unavailable', 'llm_timeout', 'llm_network_error'].includes(err.code);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function requestWithoutModel(req: LLMRequest): LLMRequest {
+  const { model: _model, ...rest } = req;
+  return rest;
+}
+
 /**
  * The single entry point. Caller must supply both provider and apiKey.
  * In production, these come from the caller's Institution record (decrypted).
@@ -369,6 +407,40 @@ export async function callLLM(req: LLMRequest, opts: CallLLMOptions): Promise<LL
     default:
       throw new LLMError(500, `Unknown provider: ${opts.provider}`, opts.provider, 'llm_provider_unknown', false);
   }
+}
+
+/**
+ * Production wrapper for student-facing calls. It smooths transient provider
+ * 5xx/timeout/network failures with a short retry, then can fall back from a
+ * configured model to the provider default when a single model is degraded.
+ */
+export async function callLLMResilient(req: LLMRequest, opts: ResilientCallLLMOptions): Promise<ResilientLLMResponse> {
+  const attempts = Math.max(1, opts.attempts ?? 2);
+  const retryDelayMs = Math.max(0, opts.retryDelayMs ?? 650);
+  let lastErr: unknown = null;
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await callLLM(req, opts);
+      return { response, provider: opts.provider, fallbackUsed: false, attempts: attempt };
+    } catch (err) {
+      lastErr = err;
+      if (req.model && isModelNotFoundLlmError(err)) break;
+      if (!isTransientLlmError(err) || attempt === attempts) break;
+      await delay(retryDelayMs * attempt);
+    }
+  }
+
+  if (opts.fallbackToDefaultModel && req.model) {
+    const fallbackProvider = opts.fallbackProvider || opts.provider;
+    const response = await callLLM(requestWithoutModel(req), {
+      provider: fallbackProvider,
+      apiKey: opts.apiKey,
+    });
+    return { response, provider: fallbackProvider, fallbackUsed: true, attempts: attempts + 1 };
+  }
+
+  throw lastErr;
 }
 
 // ─────────────────────────────────────────────────────────────

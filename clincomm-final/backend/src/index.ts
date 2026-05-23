@@ -20,7 +20,7 @@ import { exportsRouter } from './routes/exports.js';
 import { evaluationsRouter } from './routes/evaluations.js';
 import { privacyRouter } from './routes/privacy.js';
 import { scenariosRouter } from './routes/scenarios.js';
-import { callLLM, LLMError, llmErrorHttpResponse, providerForModel, estimateCost, type LLMMessage, type Provider } from './lib/llm.js';
+import { callLLMResilient, LLMError, llmErrorHttpResponse, providerForModel, estimateCost, type LLMMessage, type Provider } from './lib/llm.js';
 import { rateLimit, createConcurrencyLimiter, setRateLimitStore } from './middleware/rateLimit.js';
 import { RedisRateLimitStore } from './lib/redisRateLimitStore.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
@@ -148,12 +148,6 @@ async function maybeResetMonthlyUsage(institution: any): Promise<any> {
   return institution;
 }
 
-function isModelNotFoundError(err: unknown): boolean {
-  if (!(err instanceof LLMError)) return false;
-  const msg = err.message.toLowerCase();
-  return msg.includes('not_found_error') || msg.includes('model:') || msg.includes('model_not_found');
-}
-
 async function handleLlmProxy(req: express.Request, res: express.Response): Promise<void> {
   try {
     const auth = (req as any).auth;
@@ -251,28 +245,24 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
       }
     }
 
-    // Run upstream with concurrency limit. If an admin-configured model name is
-    // stale or unavailable, retry once with the provider default instead of
-    // blocking all student conversations.
-    let usedProvider = provider;
-    let response = await llmSemaphore.run(async () => {
-      try {
-        return await callLLM(
-          { model: modelToUse, max_tokens, system: augmentedSystem, messages, temperature },
-          { provider, apiKey }
-        );
-      } catch (err) {
-        if (modelToUse && isModelNotFoundError(err)) {
-          usedProvider = inst.llmProvider as Provider;
-          logger.warn({ model: modelToUse, provider }, 'Configured LLM model unavailable; retrying with provider default');
-          return callLLM(
-            { max_tokens, system: augmentedSystem, messages, temperature },
-            { provider: usedProvider, apiKey }
-          );
-        }
-        throw err;
-      }
-    });
+    // Run upstream with concurrency limit. Transient provider 5xx/timeouts get a
+    // short retry; if a configured model is degraded/unavailable, fall back to
+    // the provider default instead of blocking student conversations.
+    const resilient = await llmSemaphore.run(() => callLLMResilient(
+      { model: modelToUse, max_tokens, system: augmentedSystem, messages, temperature },
+      {
+        provider,
+        apiKey,
+        fallbackProvider: inst.llmProvider as Provider,
+        fallbackToDefaultModel: Boolean(modelToUse),
+        attempts: 2,
+      },
+    ));
+    const usedProvider = resilient.provider;
+    const response = resilient.response;
+    if (resilient.fallbackUsed) {
+      logger.warn({ model: modelToUse, provider, usedProvider, modelUsed: response.model }, 'LLM fallback model used');
+    }
 
     // Track cost before responding so budget headers and admin UI are consistent.
     // Retry on transient failures — a dropped cost update means a free LLM call
@@ -340,8 +330,14 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
       });
       return;
     }
-    logger.error({ err: String(err) }, 'Upstream LLM call failed');
-    res.status(502).json({ error: { code: 'llm_provider_error', message: 'Upstream LLM call failed', retryable: true } });
+    logger.error({ err: err?.stack || String(err) }, 'LLM proxy failed');
+    res.status(500).json({
+      error: {
+        code: 'llm_backend_error',
+        message: 'The school AI server hit an internal error. Please retry shortly.',
+        retryable: true,
+      },
+    });
   }
 }
 

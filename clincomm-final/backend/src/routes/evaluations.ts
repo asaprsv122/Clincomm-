@@ -7,7 +7,7 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { audit } from '../middleware/audit.js';
 import { decryptField } from '../lib/crypto.js';
 import { DEFAULT_EVALUATION_VERSION, getScenarioDefinition } from '../lib/scenarios.js';
-import { callLLM, estimateCost, LLMError, llmErrorHttpResponse, providerForModel, type Provider } from '../lib/llm.js';
+import { callLLMResilient, estimateCost, LLMError, llmErrorHttpResponse, providerForModel, type Provider } from '../lib/llm.js';
 import {
   EvaluationSchema,
   TranscriptSchema,
@@ -73,12 +73,6 @@ function transcriptForPrompt(transcript: TranscriptItem[]): string {
 
 function languageForLocale(locale: 'en' | 'zh'): string {
   return locale === 'zh' ? 'Traditional Chinese' : 'English';
-}
-
-function isModelNotFoundError(err: unknown): boolean {
-  if (!(err instanceof LLMError)) return false;
-  const msg = err.message.toLowerCase();
-  return msg.includes('not_found_error') || msg.includes('model:') || msg.includes('model_not_found');
 }
 
 function supervisorRoleFor(specialty: string): string {
@@ -164,33 +158,51 @@ Schema:
 
 Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement, 4-6 adequate, 7-8 good, 9-10 excellent.`;
 
-    let usedProvider = provider;
-    let response;
+    const resilient = await callLLMResilient({
+      model,
+      max_tokens: 1200,
+      temperature: 0.2,
+      system,
+      messages: [{ role: 'user', content: `Transcript:\n${transcriptForPrompt(body.transcript)}` }],
+    }, {
+      provider,
+      apiKey,
+      fallbackProvider: inst.llmProvider as Provider,
+      fallbackToDefaultModel: Boolean(model),
+      attempts: 2,
+    });
+    let usedProvider = resilient.provider;
+    let response = resilient.response;
+    const billableResponses = [response];
+
+    const parseEvaluation = (raw: string) => coerceEvaluation(extractJson(raw));
+    let raw = response.content.map((c) => c.text || '').join('').trim();
+    let evaluation: Evaluation;
     try {
-      response = await callLLM({
+      evaluation = parseEvaluation(raw);
+    } catch (err) {
+      if (err instanceof LLMError) throw err;
+      const retry = await callLLMResilient({
         model,
         max_tokens: 1200,
         temperature: 0.2,
-        system,
+        system: `${system}\n\nThe previous response was not valid JSON. Return exactly one JSON object matching the schema. No markdown, no commentary.`,
         messages: [{ role: 'user', content: `Transcript:\n${transcriptForPrompt(body.transcript)}` }],
-      }, { provider, apiKey });
-    } catch (err) {
-      if (model && isModelNotFoundError(err)) {
-        usedProvider = inst.llmProvider as Provider;
-        response = await callLLM({
-          max_tokens: 1200,
-          temperature: 0.2,
-          system,
-          messages: [{ role: 'user', content: `Transcript:\n${transcriptForPrompt(body.transcript)}` }],
-        }, { provider: usedProvider, apiKey });
-      } else {
-        throw err;
-      }
+      }, {
+        provider,
+        apiKey,
+        fallbackProvider: inst.llmProvider as Provider,
+        fallbackToDefaultModel: Boolean(model),
+        attempts: 1,
+      });
+      usedProvider = retry.provider;
+      response = retry.response;
+      billableResponses.push(response);
+      raw = retry.response.content.map((c) => c.text || '').join('').trim();
+      evaluation = parseEvaluation(raw);
     }
 
-    const raw = response.content.map((c) => c.text || '').join('').trim();
-    const evaluation = coerceEvaluation(extractJson(raw));
-    const cost = estimateCost(response.usage, response.model);
+    const cost = billableResponses.reduce((sum, item) => sum + estimateCost(item.usage, item.model), 0);
     await prisma.institution.update({
       where: { id: inst.id },
       data: { llmMonthlyUsageUsd: { increment: cost } },
