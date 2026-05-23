@@ -933,11 +933,25 @@ adminRouter.get('/llm-config', requireRole('ADMIN'), async (req, res, next) => {
       }
     }
 
+    let fallbackKeyMasked: string | null = null;
+    if (inst.llmFallbackApiKeyCipher) {
+      try {
+        const plain = decryptField(inst.llmFallbackApiKeyCipher);
+        fallbackKeyMasked = maskKey(plain);
+      } catch {
+        fallbackKeyMasked = '(unable to decrypt - key rotation needed)';
+      }
+    }
+
     res.json({
       provider: inst.llmProvider,
       keyConfigured: !!inst.llmApiKeyCipher,
       keyMasked,
       defaultModel: inst.llmDefaultModel,
+      fallbackProvider: inst.llmFallbackProvider,
+      fallbackKeyConfigured: !!inst.llmFallbackApiKeyCipher,
+      fallbackKeyMasked,
+      fallbackModel: inst.llmFallbackModel,
       monthlyBudgetUsd: inst.llmMonthlyBudgetUsd,
       monthlyUsageUsd: inst.llmMonthlyUsageUsd,
       usagePercent: inst.llmMonthlyBudgetUsd
@@ -957,8 +971,12 @@ const llmConfigSchema = z.object({
   provider: z.enum(['anthropic', 'openai', 'google']).optional(),
   apiKey: z.string().min(10).optional(),                // plaintext, only in this request
   defaultModel: z.string().nullable().optional(),
+  fallbackProvider: z.enum(['anthropic', 'openai', 'google']).nullable().optional(),
+  fallbackApiKey: z.string().min(10).optional(),
+  fallbackModel: z.string().nullable().optional(),
   monthlyBudgetUsd: z.number().min(0).nullable().optional(),
   clearKey: z.boolean().optional(),                     // set to true to remove current key
+  clearFallbackKey: z.boolean().optional(),
 });
 
 adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) => {
@@ -986,8 +1004,32 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
     }
     if (body.monthlyBudgetUsd !== undefined) data.llmMonthlyBudgetUsd = body.monthlyBudgetUsd;
 
+    if (body.fallbackProvider !== undefined) data.llmFallbackProvider = body.fallbackProvider;
+    const fallbackProviderForConfig = (body.fallbackProvider !== undefined ? body.fallbackProvider : inst.llmFallbackProvider) as Provider | null;
+    let fallbackModelForValidation = inst.llmFallbackModel || null;
+    if (body.fallbackModel !== undefined) {
+      const model = body.fallbackModel?.trim() || null;
+      const impliedProvider = model ? providerForModel(model) : null;
+      if (impliedProvider && fallbackProviderForConfig && impliedProvider !== fallbackProviderForConfig) {
+        throw new HttpError(
+          400,
+          `Backup model "${model}" belongs to ${impliedProvider}, but selected backup provider is ${fallbackProviderForConfig}.`,
+          'llm_fallback_model_provider_mismatch',
+        );
+      }
+      data.llmFallbackModel = model;
+      fallbackModelForValidation = model;
+    }
+
     if (body.clearKey) {
       data.llmApiKeyCipher = null;
+    }
+    if (body.clearFallbackKey || body.fallbackProvider === null) {
+      data.llmFallbackApiKeyCipher = null;
+      if (body.clearFallbackKey) {
+        data.llmFallbackProvider = null;
+        data.llmFallbackModel = null;
+      }
     }
 
     if (body.apiKey) {
@@ -1014,6 +1056,29 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
       data.llmApiKeyCipher = encryptField(body.apiKey);
     }
 
+    if (body.fallbackApiKey) {
+      const providerToTest = fallbackProviderForConfig;
+      if (!providerToTest) {
+        throw new HttpError(400, 'Set backup provider first (or in the same request) before supplying a backup key');
+      }
+      try {
+        await callLLM(
+          {
+            ...(fallbackModelForValidation ? { model: fallbackModelForValidation } : {}),
+            messages: [{ role: 'user', content: 'hi' }],
+            max_tokens: 1,
+          },
+          { provider: providerToTest, apiKey: body.fallbackApiKey }
+        );
+      } catch (err) {
+        const msg = err instanceof LLMError
+          ? `${publicLlmErrorMessage(err)} (${err.code}; ${err.message.slice(0, 160)})`
+          : String(err);
+        throw new HttpError(400, `Backup API key validation failed: ${msg.slice(0, 240)}`, err instanceof LLMError ? err.code : 'llm_fallback_validation_failed');
+      }
+      data.llmFallbackApiKeyCipher = encryptField(body.fallbackApiKey);
+    }
+
     const updated = await prisma.institution.update({
       where: { id: inst.id },
       data,
@@ -1022,9 +1087,11 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
     await audit(req, 'admin.llm.configure', {
       type: 'institution', id: inst.id,
       metadata: {
-        fields: Object.keys(body).filter(k => k !== 'apiKey'), // don't log the key itself
+        fields: Object.keys(body).filter(k => !['apiKey', 'fallbackApiKey'].includes(k)), // don't log keys
         keyChanged: !!body.apiKey,
+        fallbackKeyChanged: !!body.fallbackApiKey,
         keyCleared: !!body.clearKey,
+        fallbackKeyCleared: !!body.clearFallbackKey,
       },
     });
 
@@ -1032,21 +1099,38 @@ adminRouter.patch('/llm-config', requireRole('ADMIN'), async (req, res, next) =>
       provider: updated.llmProvider,
       keyConfigured: !!updated.llmApiKeyCipher,
       defaultModel: updated.llmDefaultModel,
+      fallbackProvider: updated.llmFallbackProvider,
+      fallbackKeyConfigured: !!updated.llmFallbackApiKeyCipher,
+      fallbackModel: updated.llmFallbackModel,
       monthlyBudgetUsd: updated.llmMonthlyBudgetUsd,
       monthlyUsageUsd: updated.llmMonthlyUsageUsd,
     });
   } catch (err) { next(err); }
 });
 
+const llmDiagnosticsSchema = z.object({
+  target: z.enum(['primary', 'fallback']).default('primary'),
+});
+
 adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, res, next) => {
+  let diagnosticTarget: 'primary' | 'fallback' = 'primary';
   try {
+    const body = llmDiagnosticsSchema.parse(req.body || {});
+    diagnosticTarget = body.target;
     const inst = await prisma.institution.findUnique({ where: { id: req.auth!.institutionId } });
     if (!inst) throw new HttpError(404);
-    if (!inst.llmProvider || !inst.llmApiKeyCipher) {
+    const providerConfig = body.target === 'fallback' ? inst.llmFallbackProvider : inst.llmProvider;
+    const keyCipher = body.target === 'fallback' ? inst.llmFallbackApiKeyCipher : inst.llmApiKeyCipher;
+    const configuredModel = body.target === 'fallback' ? inst.llmFallbackModel : inst.llmDefaultModel;
+
+    if (!providerConfig || !keyCipher) {
       res.json({
         ok: false,
-        code: 'institution_llm_not_configured',
-        message: 'Institution AI provider/API key is not configured.',
+        code: body.target === 'fallback' ? 'institution_llm_fallback_not_configured' : 'institution_llm_not_configured',
+        message: body.target === 'fallback'
+          ? 'Backup AI provider/API key is not configured.'
+          : 'Institution AI provider/API key is not configured.',
+        target: body.target,
         checkedAt: new Date().toISOString(),
       });
       return;
@@ -1063,9 +1147,9 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
       return;
     }
 
-    const model = inst.llmDefaultModel || undefined;
-    const provider: Provider = (model && providerForModel(model)) || (inst.llmProvider as Provider);
-    const apiKey = decryptField(inst.llmApiKeyCipher);
+    const model = configuredModel || undefined;
+    const provider: Provider = (model && providerForModel(model)) || (providerConfig as Provider);
+    const apiKey = decryptField(keyCipher);
     const response = await callLLM(
       {
         ...(model ? { model } : {}),
@@ -1079,13 +1163,14 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
     await audit(req, 'admin.llm.diagnostics', {
       type: 'institution',
       id: inst.id,
-      metadata: { ok: true, provider, model: response.model },
+      metadata: { ok: true, target: body.target, provider, model: response.model },
     });
 
     res.json({
       ok: true,
       code: 'llm_ok',
       message: 'AI provider responded successfully.',
+      target: body.target,
       provider,
       model: response.model,
       checkedAt: new Date().toISOString(),
@@ -1096,12 +1181,13 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
       await audit(req, 'admin.llm.diagnostics', {
         type: 'institution',
         id: req.auth!.institutionId,
-        metadata: { ok: false, code: err.code, provider: err.provider, upstreamStatus: err.status },
+        metadata: { ok: false, target: diagnosticTarget, code: err.code, provider: err.provider, upstreamStatus: err.status },
       });
       res.status(200).json({
         ok: false,
         code: err.code,
         message: publicLlmErrorMessage(err),
+        target: diagnosticTarget,
         provider: err.provider,
         upstreamStatus: err.status,
         retryable: err.retryable,

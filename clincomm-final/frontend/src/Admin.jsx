@@ -216,6 +216,14 @@ const STRINGS = {
   budget_hint: { en: "Students get a 429 error when this month's usage exceeds this.", zh: '當本月用量超過此上限時，學生會收到 429 錯誤。' },
   default_model: { en: 'Default model (optional)', zh: '預設模型（選填）' },
   model_blank_hint: { en: 'Blank = provider default.', zh: '留空 = 供應商預設值。' },
+  fallback_provider_label: { en: 'Backup provider', zh: '備用 AI 供應商' },
+  fallback_subtitle: { en: 'Used only when the primary provider has a transient 500, timeout, overload, or network failure.', zh: '只在主要供應商暫時 500、逾時、過載或網路失敗時啟用。' },
+  fallback_api_key_label: { en: 'Backup API key', zh: '備用 API key' },
+  fallback_model: { en: 'Backup model', zh: '備用模型' },
+  no_fallback_warning: { en: 'No backup key configured. Primary provider failures will still interrupt students.', zh: '尚未設定備用 key；主要供應商故障時仍可能中斷學生。' },
+  clear_fallback_key_confirm: { en: 'Clear the backup AI provider and API key?', zh: '清除備用 AI 供應商與 API key？' },
+  primary_diagnostics: { en: 'Test primary', zh: '測試主要' },
+  fallback_diagnostics: { en: 'Test backup', zh: '測試備用' },
   reload: { en: 'Reload', zh: '重新載入' },
   save: { en: 'Save', zh: '儲存' },
   saving: { en: 'Validating & saving…', zh: '驗證並儲存中…' },
@@ -2598,6 +2606,9 @@ function LlmConfigView({ t }) {
   const [provider, setProvider] = useState('anthropic');
   const [apiKey, setApiKey] = useState('');
   const [defaultModel, setDefaultModel] = useState('');
+  const [fallbackProvider, setFallbackProvider] = useState('openai');
+  const [fallbackApiKey, setFallbackApiKey] = useState('');
+  const [fallbackModel, setFallbackModel] = useState('gpt-5.4-mini');
   const [budget, setBudget] = useState('');
 
   const load = useCallback(async () => {
@@ -2607,6 +2618,8 @@ function LlmConfigView({ t }) {
       setCfg(d);
       if (d.provider) setProvider(d.provider);
       setDefaultModel(d.defaultModel || '');
+      if (d.fallbackProvider) setFallbackProvider(d.fallbackProvider);
+      setFallbackModel(d.fallbackModel || 'gpt-5.4-mini');
       setBudget(d.monthlyBudgetUsd != null ? String(d.monthlyBudgetUsd) : '');
     } catch (e) { setErr(e.message); }
     finally { setLoading(false); }
@@ -2619,11 +2632,15 @@ function LlmConfigView({ t }) {
       const body = {
         provider,
         defaultModel: defaultModel.trim() || null,
+        fallbackProvider,
+        fallbackModel: fallbackModel.trim() || null,
         monthlyBudgetUsd: budget === '' ? null : parseFloat(budget),
       };
       if (apiKey.trim()) body.apiKey = apiKey.trim();
+      if (fallbackApiKey.trim()) body.fallbackApiKey = fallbackApiKey.trim();
       await api.patch('/api/admin/llm-config', body);
       setApiKey('');
+      setFallbackApiKey('');
       setOk(t('saved'));
       setTimeout(() => setOk(null), 2500);
       await load();
@@ -2641,6 +2658,16 @@ function LlmConfigView({ t }) {
     finally { setSaving(false); }
   }
 
+  async function clearFallbackKey() {
+    if (!window.confirm(t('clear_fallback_key_confirm'))) return;
+    setSaving(true); setErr(null);
+    try {
+      await api.patch('/api/admin/llm-config', { clearFallbackKey: true });
+      await load();
+    } catch (e) { setErr(e.message); }
+    finally { setSaving(false); }
+  }
+
   async function resetUsage() {
     if (!window.confirm(t('reset_usage_confirm'))) return;
     setSaving(true); setErr(null);
@@ -2651,12 +2678,12 @@ function LlmConfigView({ t }) {
     finally { setSaving(false); }
   }
 
-  async function runDiagnostics() {
+  async function runDiagnostics(target = 'primary') {
     setDiagnosing(true);
     setErr(null);
     setDiagnostic(null);
     try {
-      const result = await api.post('/api/admin/llm-config/diagnostics', {});
+      const result = await api.post('/api/admin/llm-config/diagnostics', { target });
       setDiagnostic(result);
     } catch (e) {
       const authExpired = ['bad_token', 'no_token', 'bad_token_type'].includes(e.code);
@@ -2683,6 +2710,7 @@ function LlmConfigView({ t }) {
       keyHint: 'AIza…', signup: 'https://aistudio.google.com/apikey' },
   ];
   const selected = PROVIDERS.find(p => p.id === provider);
+  const selectedFallback = PROVIDERS.find(p => p.id === fallbackProvider);
 
   if (loading) return <LoadingState t={t} />;
 
@@ -2788,6 +2816,75 @@ function LlmConfigView({ t }) {
           </div>
         </div>
 
+        {/* Backup provider */}
+        <div className="card" style={{ padding: 24, marginBottom: 20 }}>
+          <div style={{ marginBottom: 14 }}>
+            <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 4 }}>{t('fallback_provider_label')}</div>
+            <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45 }}>{t('fallback_subtitle')}</div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10, marginBottom: 20 }}>
+            {PROVIDERS.map(p => {
+              const active = fallbackProvider === p.id;
+              return (
+                <button key={p.id} onClick={() => setFallbackProvider(p.id)}
+                  style={{ padding: 14, borderRadius: 10, border: active ? `2px solid ${T.blue}` : '1px solid rgba(0,0,0,0.08)',
+                           background: active ? T.blueTint : T.white, cursor: 'pointer', textAlign: 'left',
+                           transition: 'all 150ms' }}>
+                  <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 2 }}>{p.label}</div>
+                  <div className="caption" style={{ fontSize: 11, color: T.inkMuted }}>{p.sub}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {cfg?.fallbackKeyConfigured ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <div style={{ padding: '8px 12px', background: T.gray, borderRadius: 8, fontSize: 13,
+                            fontFamily: 'Consolas, monospace', color: T.inkSoft, flex: 1 }}>
+                <CheckCircle2 size={12} color={T.green} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+                {cfg.fallbackKeyMasked || '••••'}
+              </div>
+              <button onClick={clearFallbackKey} disabled={saving}
+                style={{ padding: '8px 12px', borderRadius: 8, border: 'none',
+                         background: T.redTint, color: T.red, fontSize: 12, cursor: 'pointer' }}>
+                {t('clear')}
+              </button>
+            </div>
+          ) : (
+            <div style={{ padding: 12, background: T.amberTint, borderRadius: 8, marginBottom: 10,
+                          fontSize: 12, color: T.amber }}>
+              <AlertTriangle size={12} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              {t('no_fallback_warning')}
+            </div>
+          )}
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+            <div>
+              <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 4 }}>
+                {t('fallback_api_key_label')}
+              </div>
+              <input type="password" value={fallbackApiKey} onChange={e => setFallbackApiKey(e.target.value)}
+                placeholder={t('paste_new_key', selectedFallback?.label, selectedFallback?.keyHint)}
+                style={{ width: '100%', padding: '10px 14px', borderRadius: 8,
+                         border: `1px solid ${T.grayDark}`, background: T.gray,
+                         fontSize: 13, fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink }} />
+            </div>
+            <div>
+              <div style={{ fontSize: 11, color: T.inkMuted, fontWeight: 500, marginBottom: 4 }}>
+                {t('fallback_model')}
+              </div>
+              <input type="text" value={fallbackModel} onChange={e => setFallbackModel(e.target.value)}
+                style={{ width: '100%', padding: '10px 14px', borderRadius: 8,
+                         border: `1px solid ${T.grayDark}`, background: T.gray, fontSize: 13,
+                         fontFamily: 'Consolas, monospace', outline: 'none', color: T.ink }} />
+              <div className="caption" style={{ fontSize: 10, color: T.inkMuted, marginTop: 4 }}>
+                {t('model_blank_hint')}
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Budget + default model */}
         <div className="card" style={{ padding: 24, marginBottom: 20 }}>
           <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 14 }}>{t('budget_model')}</div>
@@ -2830,13 +2927,22 @@ function LlmConfigView({ t }) {
               <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 4 }}>{t('llm_diagnostics')}</div>
               <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45 }}>{t('llm_diagnostics_sub')}</div>
             </div>
-            <button onClick={runDiagnostics} disabled={diagnosing || saving}
-              style={{ padding: '8px 14px', borderRadius: 980, border: 'none',
-                       background: diagnosing ? T.grayDark : T.gray, color: T.inkSoft,
-                       fontSize: 12, fontWeight: 600, cursor: diagnosing ? 'wait' : 'pointer',
-                       display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-              <Activity size={12} /> {diagnosing ? t('working') : t('run_diagnostics')}
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <button onClick={() => runDiagnostics('primary')} disabled={diagnosing || saving}
+                style={{ padding: '8px 14px', borderRadius: 980, border: 'none',
+                         background: diagnosing ? T.grayDark : T.gray, color: T.inkSoft,
+                         fontSize: 12, fontWeight: 600, cursor: diagnosing ? 'wait' : 'pointer',
+                         display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <Activity size={12} /> {diagnosing ? t('working') : t('primary_diagnostics')}
+              </button>
+              <button onClick={() => runDiagnostics('fallback')} disabled={diagnosing || saving}
+                style={{ padding: '8px 14px', borderRadius: 980, border: 'none',
+                         background: diagnosing ? T.grayDark : T.gray, color: T.inkSoft,
+                         fontSize: 12, fontWeight: 600, cursor: diagnosing ? 'wait' : 'pointer',
+                         display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <Activity size={12} /> {diagnosing ? t('working') : t('fallback_diagnostics')}
+              </button>
+            </div>
           </div>
 
           {diagnostic && (

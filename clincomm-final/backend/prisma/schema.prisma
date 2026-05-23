@@ -38,6 +38,9 @@ model Institution {
   llmProvider         String?       // 'anthropic' | 'openai' | 'google'  (null = not configured)
   llmApiKeyCipher     String?       @db.Text
   llmDefaultModel     String?       // override default model for this institution
+  llmFallbackProvider     String?   // optional backup provider for transient upstream failures
+  llmFallbackApiKeyCipher String?   @db.Text
+  llmFallbackModel        String?
 
   // Soft monthly budget (USD). When llmMonthlyUsageUsd >= llmMonthlyBudgetUsd,
   // the proxy returns 429 'institution_budget_exceeded' until reset.

@@ -242,6 +242,9 @@ async function callOpenAI(req: LLMRequest, apiKey: string): Promise<LLMResponse>
   const messages: Array<{ role: string; content: string }> = [];
   if (req.system) messages.push({ role: 'system', content: req.system });
   for (const m of req.messages) messages.push(m);
+  const tokenLimitField = model.startsWith('gpt-5') || model.startsWith('o')
+    ? 'max_completion_tokens'
+    : 'max_tokens';
 
   const res = await fetchWithLlmTimeout('openai', 'https://api.openai.com/v1/chat/completions', {
     method: 'POST',
@@ -252,7 +255,7 @@ async function callOpenAI(req: LLMRequest, apiKey: string): Promise<LLMResponse>
     body: JSON.stringify({
       model,
       messages,
-      max_tokens: req.max_tokens ?? 1000,
+      [tokenLimitField]: req.max_tokens ?? 1000,
       ...(req.temperature != null ? { temperature: req.temperature } : {}),
     }),
   });
@@ -360,6 +363,8 @@ export interface ResilientCallLLMOptions extends CallLLMOptions {
   attempts?: number;
   retryDelayMs?: number;
   fallbackProvider?: Provider;
+  fallbackApiKey?: string;
+  fallbackModel?: string;
   fallbackToDefaultModel?: boolean;
 }
 
@@ -367,6 +372,7 @@ export interface ResilientLLMResponse {
   response: LLMResponse;
   provider: Provider;
   fallbackUsed: boolean;
+  fallbackReason?: 'provider_default' | 'backup_provider';
   attempts: number;
 }
 
@@ -394,6 +400,11 @@ function requestWithoutModel(req: LLMRequest): LLMRequest {
   return rest;
 }
 
+function requestWithModel(req: LLMRequest, model?: string): LLMRequest {
+  if (!model) return requestWithoutModel(req);
+  return { ...req, model };
+}
+
 /**
  * The single entry point. Caller must supply both provider and apiKey.
  * In production, these come from the caller's Institution record (decrypted).
@@ -418,6 +429,8 @@ export async function callLLMResilient(req: LLMRequest, opts: ResilientCallLLMOp
   const attempts = Math.max(1, opts.attempts ?? 2);
   const retryDelayMs = Math.max(0, opts.retryDelayMs ?? 650);
   let lastErr: unknown = null;
+  let primaryFailedWithTransient = false;
+  let primaryFailedWithModelNotFound = false;
 
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
@@ -425,19 +438,39 @@ export async function callLLMResilient(req: LLMRequest, opts: ResilientCallLLMOp
       return { response, provider: opts.provider, fallbackUsed: false, attempts: attempt };
     } catch (err) {
       lastErr = err;
-      if (req.model && isModelNotFoundLlmError(err)) break;
-      if (!isTransientLlmError(err) || attempt === attempts) break;
+      if (req.model && isModelNotFoundLlmError(err)) {
+        primaryFailedWithModelNotFound = true;
+        break;
+      }
+      const transient = isTransientLlmError(err);
+      if (transient) primaryFailedWithTransient = true;
+      if (!transient || attempt === attempts) break;
       await delay(retryDelayMs * attempt);
     }
   }
 
-  if (opts.fallbackToDefaultModel && req.model) {
-    const fallbackProvider = opts.fallbackProvider || opts.provider;
+  if (primaryFailedWithModelNotFound && opts.fallbackToDefaultModel && req.model) {
     const response = await callLLM(requestWithoutModel(req), {
-      provider: fallbackProvider,
+      provider: opts.provider,
       apiKey: opts.apiKey,
     });
-    return { response, provider: fallbackProvider, fallbackUsed: true, attempts: attempts + 1 };
+    return { response, provider: opts.provider, fallbackUsed: true, fallbackReason: 'provider_default', attempts: attempts + 1 };
+  }
+
+  if (primaryFailedWithTransient && opts.fallbackProvider && opts.fallbackApiKey) {
+    const response = await callLLM(requestWithModel(req, opts.fallbackModel), {
+      provider: opts.fallbackProvider,
+      apiKey: opts.fallbackApiKey,
+    });
+    return { response, provider: opts.fallbackProvider, fallbackUsed: true, fallbackReason: 'backup_provider', attempts: attempts + 1 };
+  }
+
+  if (opts.fallbackToDefaultModel && req.model) {
+    const response = await callLLM(requestWithoutModel(req), {
+      provider: opts.provider,
+      apiKey: opts.apiKey,
+    });
+    return { response, provider: opts.provider, fallbackUsed: true, fallbackReason: 'provider_default', attempts: attempts + 1 };
   }
 
   throw lastErr;

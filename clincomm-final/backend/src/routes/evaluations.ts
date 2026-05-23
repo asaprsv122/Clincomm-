@@ -127,6 +127,11 @@ evaluationsRouter.post('/session', requireAuth, rateLimit({ max: env.LLM_RATE_LI
     const model = inst.llmDefaultModel || undefined;
     const provider: Provider = (model && providerForModel(model)) || (inst.llmProvider as Provider);
     const apiKey = decryptField(inst.llmApiKeyCipher);
+    const fallbackApiKey = inst.llmFallbackProvider && inst.llmFallbackApiKeyCipher
+      ? decryptField(inst.llmFallbackApiKeyCipher)
+      : undefined;
+    const fallbackProvider = fallbackApiKey ? (inst.llmFallbackProvider as Provider) : undefined;
+    const fallbackModel = inst.llmFallbackModel || undefined;
     const outputLanguage = languageForLocale(body.locale);
 
     const system = `You are a ${supervisorRoleFor(scenario.specialty)} evaluating a medical education clinical communication simulation.
@@ -167,7 +172,9 @@ Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement,
     }, {
       provider,
       apiKey,
-      fallbackProvider: inst.llmProvider as Provider,
+      fallbackProvider,
+      fallbackApiKey,
+      fallbackModel,
       fallbackToDefaultModel: Boolean(model),
       attempts: 2,
     });
@@ -191,7 +198,9 @@ Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement,
       }, {
         provider,
         apiKey,
-        fallbackProvider: inst.llmProvider as Provider,
+        fallbackProvider,
+        fallbackApiKey,
+        fallbackModel,
         fallbackToDefaultModel: Boolean(model),
         attempts: 1,
       });

@@ -205,6 +205,11 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
 
     // Decrypt key at call time; never logged
     const apiKey = decryptField(inst.llmApiKeyCipher);
+    const fallbackApiKey = inst.llmFallbackProvider && inst.llmFallbackApiKeyCipher
+      ? decryptField(inst.llmFallbackApiKeyCipher)
+      : undefined;
+    const fallbackProvider = fallbackApiKey ? (inst.llmFallbackProvider as Provider) : undefined;
+    const fallbackModel = inst.llmFallbackModel || undefined;
 
     // ── RAG: augment system prompt with relevant clinical knowledge ──
     let augmentedSystem = system || '';
@@ -253,7 +258,9 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
       {
         provider,
         apiKey,
-        fallbackProvider: inst.llmProvider as Provider,
+        fallbackProvider,
+        fallbackApiKey,
+        fallbackModel,
         fallbackToDefaultModel: Boolean(modelToUse),
         attempts: 2,
       },
@@ -261,7 +268,7 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
     const usedProvider = resilient.provider;
     const response = resilient.response;
     if (resilient.fallbackUsed) {
-      logger.warn({ model: modelToUse, provider, usedProvider, modelUsed: response.model }, 'LLM fallback model used');
+      logger.warn({ model: modelToUse, provider, usedProvider, modelUsed: response.model, reason: resilient.fallbackReason }, 'LLM fallback used');
     }
 
     // Track cost before responding so budget headers and admin UI are consistent.
