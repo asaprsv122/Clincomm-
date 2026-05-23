@@ -103,6 +103,7 @@ async function maybeResetMonthlyUsage(institution: any): Promise<any> {
 }
 
 evaluationsRouter.post('/session', requireAuth, rateLimit({ max: env.LLM_RATE_LIMIT_PER_MIN }), async (req, res, next) => {
+  let healthMeta: Record<string, unknown> = { flow: 'evaluation' };
   try {
     const auth = req.auth!;
     if (auth.role !== 'STUDENT') throw new HttpError(403, 'Only students can request session evaluations');
@@ -110,6 +111,14 @@ evaluationsRouter.post('/session', requireAuth, rateLimit({ max: env.LLM_RATE_LI
     const body = requestSchema.parse(req.body);
     const scenario = getScenarioDefinition(body.scenarioId);
     if (!scenario) throw new HttpError(400, `Unknown scenario id: ${body.scenarioId}`);
+    healthMeta = {
+      flow: 'evaluation',
+      scenarioId: scenario.id,
+      specialty: scenario.specialty,
+      category: scenario.category,
+      locale: body.locale,
+      transcriptTurns: body.transcript.length,
+    };
     if (!body.transcript.some((m) => m.role === 'user' || m.role === 'clinician')) {
       throw new HttpError(400, 'Transcript must include at least one clinician/student turn');
     }
@@ -117,15 +126,22 @@ evaluationsRouter.post('/session', requireAuth, rateLimit({ max: env.LLM_RATE_LI
     let inst: any = await prisma.institution.findUnique({ where: { id: auth.institutionId } });
     if (!inst) throw new HttpError(500, 'Institution not found');
     if (!inst.llmProvider || !inst.llmApiKeyCipher) {
+      await audit(req, 'evaluation.failure', { type: 'scenario', id: scenario.id, metadata: { ...healthMeta, code: 'institution_llm_not_configured', retryable: false } });
       throw new HttpError(503, 'Your institution has not configured an AI provider yet.', 'institution_llm_not_configured');
     }
     inst = await maybeResetMonthlyUsage(inst);
     if (inst.llmMonthlyBudgetUsd != null && inst.llmMonthlyUsageUsd >= inst.llmMonthlyBudgetUsd) {
+      await audit(req, 'evaluation.failure', {
+        type: 'scenario',
+        id: scenario.id,
+        metadata: { ...healthMeta, code: 'institution_budget_exceeded', retryable: false, usageUsd: inst.llmMonthlyUsageUsd, budgetUsd: inst.llmMonthlyBudgetUsd },
+      });
       throw new HttpError(429, 'Your institution has reached its monthly AI budget.', 'institution_budget_exceeded');
     }
 
     const model = inst.llmDefaultModel || undefined;
     const provider: Provider = (model && providerForModel(model)) || (inst.llmProvider as Provider);
+    healthMeta = { ...healthMeta, provider, model: model || null };
     const apiKey = decryptField(inst.llmApiKeyCipher);
     const fallbackApiKey = inst.llmFallbackProvider && inst.llmFallbackApiKeyCipher
       ? decryptField(inst.llmFallbackApiKeyCipher)
@@ -181,6 +197,13 @@ Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement,
     let usedProvider = resilient.provider;
     let response = resilient.response;
     const billableResponses = [response];
+    if (resilient.fallbackUsed) {
+      await audit(req, 'evaluation.fallback', {
+        type: 'scenario',
+        id: scenario.id,
+        metadata: { ...healthMeta, primaryProvider: provider, usedProvider, modelUsed: response.model, reason: resilient.fallbackReason },
+      });
+    }
 
     const parseEvaluation = (raw: string) => coerceEvaluation(extractJson(raw));
     let raw = response.content.map((c) => c.text || '').join('').trim();
@@ -207,6 +230,13 @@ Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement,
       usedProvider = retry.provider;
       response = retry.response;
       billableResponses.push(response);
+      if (retry.fallbackUsed) {
+        await audit(req, 'evaluation.fallback', {
+          type: 'scenario',
+          id: scenario.id,
+          metadata: { ...healthMeta, primaryProvider: provider, usedProvider: retry.provider, modelUsed: retry.response.model, reason: retry.fallbackReason },
+        });
+      }
       raw = retry.response.content.map((c) => c.text || '').join('').trim();
       evaluation = parseEvaluation(raw);
     }
@@ -241,8 +271,26 @@ Max 5 key moments on CLINICIAN turns only. Scoring guide: 0-3 needs improvement,
   } catch (err) {
     if (err instanceof LLMError) {
       const response = llmErrorHttpResponse(err);
+      await audit(req, 'evaluation.failure', {
+        type: 'scenario',
+        id: typeof healthMeta.scenarioId === 'string' ? healthMeta.scenarioId : undefined,
+        metadata: {
+          ...healthMeta,
+          code: err.code,
+          provider: err.provider,
+          upstreamStatus: err.status,
+          retryable: err.retryable,
+        },
+      });
       res.status(response.status).json(response.body);
       return;
+    }
+    if (err instanceof HttpError && err.code === 'bad_evaluation_output') {
+      await audit(req, 'evaluation.failure', {
+        type: 'scenario',
+        id: typeof healthMeta.scenarioId === 'string' ? healthMeta.scenarioId : undefined,
+        metadata: { ...healthMeta, code: err.code, status: err.status, retryable: false },
+      });
     }
     next(err);
   }

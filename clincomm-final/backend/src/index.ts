@@ -24,6 +24,7 @@ import { callLLMResilient, LLMError, llmErrorHttpResponse, providerForModel, est
 import { rateLimit, createConcurrencyLimiter, setRateLimitStore } from './middleware/rateLimit.js';
 import { RedisRateLimitStore } from './lib/redisRateLimitStore.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
+import { audit } from './middleware/audit.js';
 import { decryptField } from './lib/crypto.js';
 import { prisma } from './lib/prisma.js';
 import { retrieveChunks, formatChunksForPrompt, citationForChunk } from './lib/ragRetriever.js';
@@ -149,6 +150,7 @@ async function maybeResetMonthlyUsage(institution: any): Promise<any> {
 }
 
 async function handleLlmProxy(req: express.Request, res: express.Response): Promise<void> {
+  let healthMeta: Record<string, unknown> = { flow: 'conversation' };
   try {
     const auth = (req as any).auth;
     const llmBody = z.object({
@@ -169,11 +171,24 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
     }).parse(req.body || {});
     const { model: reqModel, max_tokens, system, temperature } = llmBody;
     const messages = llmBody.messages as LLMMessage[];
+    healthMeta = {
+      flow: 'conversation',
+      requestedModel: reqModel || null,
+      scenarioId: llmBody.ragScenarioId || null,
+      specialty: llmBody.ragSpecialty || llmBody.specialty || null,
+      category: llmBody.ragCategory || null,
+      messageCount: messages.length,
+    };
 
     // Look up the caller's institution + its LLM config
     let inst: any = await prisma.institution.findUnique({ where: { id: auth.institutionId } });
-    if (!inst) { res.status(500).json({ error: { message: 'Institution not found' } }); return; }
+    if (!inst) {
+      await audit(req, 'llm.proxy.failure', { type: 'institution', metadata: { ...healthMeta, code: 'institution_not_found', retryable: false } });
+      res.status(500).json({ error: { message: 'Institution not found' } });
+      return;
+    }
     if (!inst.llmProvider || !inst.llmApiKeyCipher) {
+      await audit(req, 'llm.proxy.failure', { type: 'institution', id: inst.id, metadata: { ...healthMeta, code: 'institution_llm_not_configured', retryable: false } });
       res.status(503).json({
         error: {
           code: 'institution_llm_not_configured',
@@ -186,6 +201,11 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
 
     // Soft budget check
     if (inst.llmMonthlyBudgetUsd != null && inst.llmMonthlyUsageUsd >= inst.llmMonthlyBudgetUsd) {
+      await audit(req, 'llm.proxy.failure', {
+        type: 'institution',
+        id: inst.id,
+        metadata: { ...healthMeta, code: 'institution_budget_exceeded', retryable: false, usageUsd: inst.llmMonthlyUsageUsd, budgetUsd: inst.llmMonthlyBudgetUsd },
+      });
       res.status(429).json({
         error: {
           code: 'institution_budget_exceeded',
@@ -202,6 +222,7 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
       ? (reqModel || inst.llmDefaultModel || undefined)
       : (inst.llmDefaultModel || undefined);
     const provider: Provider = (modelToUse && providerForModel(modelToUse)) || (inst.llmProvider as Provider);
+    healthMeta = { ...healthMeta, provider, model: modelToUse || null };
 
     // Decrypt key at call time; never logged
     const apiKey = decryptField(inst.llmApiKeyCipher);
@@ -269,6 +290,11 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
     const response = resilient.response;
     if (resilient.fallbackUsed) {
       logger.warn({ model: modelToUse, provider, usedProvider, modelUsed: response.model, reason: resilient.fallbackReason }, 'LLM fallback used');
+      await audit(req, 'llm.proxy.fallback', {
+        type: 'institution',
+        id: inst.id,
+        metadata: { ...healthMeta, primaryProvider: provider, usedProvider, modelUsed: response.model, reason: resilient.fallbackReason },
+      });
     }
 
     // Track cost before responding so budget headers and admin UI are consistent.
@@ -319,15 +345,27 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
     });
   } catch (err: any) {
     if (err instanceof z.ZodError) {
+      await audit(req, 'llm.proxy.failure', { type: 'institution', metadata: { ...healthMeta, code: 'invalid_llm_request', retryable: false } });
       res.status(400).json({ error: { message: 'Invalid LLM request', issues: err.issues } });
       return;
     }
     if (err instanceof LLMError) {
       const response = llmErrorHttpResponse(err);
+      await audit(req, 'llm.proxy.failure', {
+        type: 'institution',
+        metadata: {
+          ...healthMeta,
+          code: err.code,
+          provider: err.provider,
+          upstreamStatus: err.status,
+          retryable: err.retryable,
+        },
+      });
       res.status(response.status).json(response.body);
       return;
     }
     if (String(err?.message || err).includes('Concurrency queue timeout')) {
+      await audit(req, 'llm.proxy.failure', { type: 'institution', metadata: { ...healthMeta, code: 'llm_backend_saturated', retryable: true } });
       res.status(503).json({
         error: {
           code: 'llm_backend_saturated',
@@ -338,6 +376,7 @@ async function handleLlmProxy(req: express.Request, res: express.Response): Prom
       return;
     }
     logger.error({ err: err?.stack || String(err) }, 'LLM proxy failed');
+    await audit(req, 'llm.proxy.failure', { type: 'institution', metadata: { ...healthMeta, code: 'llm_backend_error', retryable: true } });
     res.status(500).json({
       error: {
         code: 'llm_backend_error',

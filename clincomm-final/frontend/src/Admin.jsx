@@ -245,6 +245,21 @@ const STRINGS = {
   diagnostic_status: { en: 'Upstream status', zh: '上游狀態' },
   diagnostic_retryable: { en: 'Retryable', zh: '可重試' },
   diagnostic_detail: { en: 'Provider detail', zh: '供應商細節' },
+  llm_health_title: { en: 'AI health events', zh: 'AI 健康事件' },
+  llm_health_sub: { en: 'Recent conversation, scoring, diagnostic, and backup-provider events for troubleshooting.', zh: '最近的對話、評分、診斷與備用供應商事件，方便排查問題。' },
+  llm_health_summary: { en: 'Last 24 hours', zh: '最近 24 小時' },
+  llm_health_failures: { en: 'Failures', zh: '失敗' },
+  llm_health_fallbacks: { en: 'Fallbacks used', zh: '備用啟用' },
+  llm_health_no_events: { en: 'No recent AI errors or fallback events.', zh: '目前沒有最近的 AI 錯誤或備用啟用事件。' },
+  llm_health_flow_conversation: { en: 'Conversation', zh: '對話' },
+  llm_health_flow_evaluation: { en: 'Scoring', zh: '評分' },
+  llm_health_flow_diagnostics: { en: 'Diagnostics', zh: '診斷' },
+  llm_health_failure: { en: 'Failure', zh: '失敗' },
+  llm_health_fallback: { en: 'Fallback used', zh: '備用啟用' },
+  llm_health_code: { en: 'Code', zh: '代碼' },
+  llm_health_provider: { en: 'Provider', zh: '供應商' },
+  llm_health_model: { en: 'Model', zh: '模型' },
+  llm_health_student: { en: 'User', zh: '使用者' },
 
   // RAG library
   rag_title: { en: 'RAG library.', zh: '文獻庫。' },
@@ -2638,6 +2653,9 @@ function LlmConfigView({ t }) {
   const [ok, setOk] = useState(null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [diagnostic, setDiagnostic] = useState(null);
+  const [health, setHealth] = useState({ events: [], summary: null });
+  const [healthLoading, setHealthLoading] = useState(true);
+  const [healthErr, setHealthErr] = useState(null);
 
   // Editable local state
   const [provider, setProvider] = useState('anthropic');
@@ -2661,7 +2679,19 @@ function LlmConfigView({ t }) {
     } catch (e) { setErr(e.message); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  const loadHealth = useCallback(async () => {
+    setHealthLoading(true);
+    setHealthErr(null);
+    try {
+      const d = await api.get('/api/admin/llm-health?limit=20');
+      setHealth(d);
+    } catch (e) {
+      setHealthErr(e.message);
+    } finally {
+      setHealthLoading(false);
+    }
+  }, []);
+  useEffect(() => { load(); loadHealth(); }, [load, loadHealth]);
 
   async function save() {
     setErr(null); setOk(null); setSaving(true);
@@ -2681,6 +2711,7 @@ function LlmConfigView({ t }) {
       setOk(t('saved'));
       setTimeout(() => setOk(null), 2500);
       await load();
+      await loadHealth();
     } catch (e) { setErr(e.message); }
     finally { setSaving(false); }
   }
@@ -2691,6 +2722,7 @@ function LlmConfigView({ t }) {
     try {
       await api.patch('/api/admin/llm-config', { clearKey: true });
       await load();
+      await loadHealth();
     } catch (e) { setErr(e.message); }
     finally { setSaving(false); }
   }
@@ -2701,6 +2733,7 @@ function LlmConfigView({ t }) {
     try {
       await api.patch('/api/admin/llm-config', { clearFallbackKey: true });
       await load();
+      await loadHealth();
     } catch (e) { setErr(e.message); }
     finally { setSaving(false); }
   }
@@ -2711,6 +2744,7 @@ function LlmConfigView({ t }) {
     try {
       await api.post('/api/admin/llm-config/reset-usage', {});
       await load();
+      await loadHealth();
     } catch (e) { setErr(e.message); }
     finally { setSaving(false); }
   }
@@ -2734,6 +2768,7 @@ function LlmConfigView({ t }) {
         retryable: e.data?.error?.retryable,
       });
     } finally {
+      loadHealth();
       setDiagnosing(false);
     }
   }
@@ -3022,6 +3057,14 @@ function LlmConfigView({ t }) {
           )}
         </div>
 
+        <AiHealthPanel
+          health={health}
+          loading={healthLoading}
+          error={healthErr}
+          onReload={loadHealth}
+          t={t}
+        />
+
         {err && <ErrorBar message={err} />}
         {ok && (
           <div style={{ padding: '10px 14px', background: T.greenTint, color: T.green,
@@ -3047,6 +3090,99 @@ function LlmConfigView({ t }) {
       </div>
     </div>
   );
+}
+
+function AiHealthPanel({ health, loading, error, onReload, t }) {
+  const events = health?.events || [];
+  const summary = health?.summary || {};
+  return (
+    <div className="card" style={{ padding: 24, marginBottom: 20 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, marginBottom: 14 }}>
+        <div>
+          <div className="subhead" style={{ fontSize: 14, color: T.ink, marginBottom: 4 }}>{t('llm_health_title')}</div>
+          <div className="caption" style={{ fontSize: 12, color: T.inkMuted, lineHeight: 1.45 }}>{t('llm_health_sub')}</div>
+        </div>
+        <button onClick={onReload} disabled={loading}
+          style={{ padding: '8px 12px', borderRadius: 980, border: 'none',
+                   background: loading ? T.grayDark : T.gray, color: T.inkSoft, fontSize: 12,
+                   cursor: loading ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <RefreshCw size={12} /> {loading ? t('loading') : t('reload')}
+        </button>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 14 }}>
+        <div style={{ padding: 12, background: T.gray, borderRadius: 8 }}>
+          <div style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>{t('llm_health_summary')}</div>
+          <div style={{ marginTop: 4, fontSize: 18, fontWeight: 700, color: T.ink }}>{summary.windowHours || 24}h</div>
+        </div>
+        <div style={{ padding: 12, background: (summary.failures24h || 0) ? T.redTint : T.gray, borderRadius: 8 }}>
+          <div style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>{t('llm_health_failures')}</div>
+          <div style={{ marginTop: 4, fontSize: 18, fontWeight: 700, color: (summary.failures24h || 0) ? T.red : T.ink }}>{summary.failures24h || 0}</div>
+        </div>
+        <div style={{ padding: 12, background: (summary.fallbacks24h || 0) ? T.blueTint : T.gray, borderRadius: 8 }}>
+          <div style={{ fontSize: 10, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em', fontWeight: 700 }}>{t('llm_health_fallbacks')}</div>
+          <div style={{ marginTop: 4, fontSize: 18, fontWeight: 700, color: (summary.fallbacks24h || 0) ? T.blue : T.ink }}>{summary.fallbacks24h || 0}</div>
+        </div>
+      </div>
+
+      {error ? (
+        <ErrorBar message={error} />
+      ) : loading && events.length === 0 ? (
+        <div style={{ color: T.inkMuted, fontSize: 13, padding: '10px 0' }}>{t('loading')}</div>
+      ) : events.length === 0 ? (
+        <div style={{ padding: 14, background: T.greenTint, color: T.green, borderRadius: 8, fontSize: 12 }}>
+          <CheckCircle2 size={13} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+          {t('llm_health_no_events')}
+        </div>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              {events.map((event) => {
+                const meta = event.metadata || {};
+                const isFallback = event.action?.endsWith('.fallback');
+                const tone = isFallback ? { bg: T.blueTint, fg: T.blue } : { bg: T.redTint, fg: T.red };
+                const flow = healthFlowLabel(event, t);
+                const code = meta.code || meta.reason || (isFallback ? 'fallback' : 'unknown');
+                const provider = meta.usedProvider || meta.provider || meta.primaryProvider || '';
+                const model = meta.modelUsed || meta.model || meta.requestedModel || '';
+                return (
+                  <tr key={event.id} style={{ borderTop: `1px solid ${T.grayDark}` }}>
+                    <td style={{ padding: '12px 10px 12px 0', whiteSpace: 'nowrap', verticalAlign: 'top' }}>
+                      <span style={{ padding: '3px 8px', borderRadius: 5, background: tone.bg, color: tone.fg, fontSize: 10, fontWeight: 700 }}>
+                        {isFallback ? t('llm_health_fallback') : t('llm_health_failure')}
+                      </span>
+                    </td>
+                    <td style={{ padding: '12px 10px', minWidth: 130, verticalAlign: 'top' }}>
+                      <div style={{ fontSize: 12, color: T.ink, fontWeight: 700 }}>{flow}</div>
+                      <div style={{ fontSize: 11, color: T.inkMuted }}>{new Date(event.createdAt).toLocaleString()}</div>
+                    </td>
+                    <td style={{ padding: '12px 10px', verticalAlign: 'top' }}>
+                      <div style={{ fontSize: 12, color: T.ink, fontFamily: 'Consolas, monospace', wordBreak: 'break-word' }}>{code}</div>
+                      <div style={{ fontSize: 11, color: T.inkMuted, marginTop: 3 }}>
+                        {[provider, model, meta.upstreamStatus ? `HTTP ${meta.upstreamStatus}` : '', meta.scenarioId].filter(Boolean).join(' · ')}
+                      </div>
+                    </td>
+                    <td style={{ padding: '12px 0 12px 10px', minWidth: 130, verticalAlign: 'top' }}>
+                      <div style={{ fontSize: 12, color: T.inkSoft }}>{event.actor?.displayName || event.actor?.email || '-'}</div>
+                      <div style={{ fontSize: 11, color: T.inkMuted }}>{event.actor?.role || ''}</div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function healthFlowLabel(event, t) {
+  const flow = event?.metadata?.flow;
+  if (flow === 'evaluation') return t('llm_health_flow_evaluation');
+  if (event?.action?.startsWith('admin.llm')) return t('llm_health_flow_diagnostics');
+  return t('llm_health_flow_conversation');
 }
 
 function DiagnosticKV({ label, value }) {

@@ -1131,6 +1131,11 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
     const configuredModel = body.target === 'fallback' ? inst.llmFallbackModel : inst.llmDefaultModel;
 
     if (!providerConfig || !keyCipher) {
+      await audit(req, 'admin.llm.diagnostics.failure', {
+        type: 'institution',
+        id: inst.id,
+        metadata: { ok: false, target: body.target, code: body.target === 'fallback' ? 'institution_llm_fallback_not_configured' : 'institution_llm_not_configured' },
+      });
       res.json({
         ok: false,
         code: body.target === 'fallback' ? 'institution_llm_fallback_not_configured' : 'institution_llm_not_configured',
@@ -1143,6 +1148,11 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
       return;
     }
     if (inst.llmMonthlyBudgetUsd != null && inst.llmMonthlyUsageUsd >= inst.llmMonthlyBudgetUsd) {
+      await audit(req, 'admin.llm.diagnostics.failure', {
+        type: 'institution',
+        id: inst.id,
+        metadata: { ok: false, target: body.target, code: 'institution_budget_exceeded', usageUsd: inst.llmMonthlyUsageUsd, budgetUsd: inst.llmMonthlyBudgetUsd },
+      });
       res.json({
         ok: false,
         code: 'institution_budget_exceeded',
@@ -1184,7 +1194,7 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
   } catch (err) {
     if (err instanceof LLMError) {
       const response = llmErrorHttpResponse(err);
-      await audit(req, 'admin.llm.diagnostics', {
+      await audit(req, 'admin.llm.diagnostics.failure', {
         type: 'institution',
         id: req.auth!.institutionId,
         metadata: { ok: false, target: diagnosticTarget, code: err.code, provider: err.provider, upstreamStatus: err.status },
@@ -1204,6 +1214,70 @@ adminRouter.post('/llm-config/diagnostics', requireRole('ADMIN'), async (req, re
     }
     next(err);
   }
+});
+
+const LLM_HEALTH_ACTIONS = [
+  'llm.proxy.failure',
+  'llm.proxy.fallback',
+  'evaluation.failure',
+  'evaluation.fallback',
+  'admin.llm.diagnostics.failure',
+] as const;
+
+adminRouter.get('/llm-health', requireRole('ADMIN'), async (req, res, next) => {
+  try {
+    const institutionId = req.auth!.institutionId;
+    const limit = z.coerce.number().int().min(1).max(100).catch(20).parse(req.query.limit);
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const where = {
+      institutionId,
+      action: { in: [...LLM_HEALTH_ACTIONS] },
+    };
+    const [logs, grouped] = await Promise.all([
+      prisma.auditLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        include: { actor: { select: { id: true, displayName: true, email: true, role: true } } },
+      }),
+      prisma.auditLog.groupBy({
+        by: ['action'],
+        where: { ...where, createdAt: { gte: since24h } },
+        _count: { _all: true },
+      }),
+    ]);
+    const countsByAction = Object.fromEntries(grouped.map((row) => [row.action, row._count._all]));
+    const failures24h =
+      Number(countsByAction['llm.proxy.failure'] || 0) +
+      Number(countsByAction['evaluation.failure'] || 0) +
+      Number(countsByAction['admin.llm.diagnostics.failure'] || 0);
+    const fallbacks24h =
+      Number(countsByAction['llm.proxy.fallback'] || 0) +
+      Number(countsByAction['evaluation.fallback'] || 0);
+
+    res.json({
+      events: logs.map((log) => ({
+        id: log.id,
+        createdAt: log.createdAt,
+        action: log.action,
+        targetType: log.targetType,
+        targetId: log.targetId,
+        actor: log.actor ? {
+          id: log.actor.id,
+          displayName: log.actor.displayName,
+          email: log.actor.email,
+          role: log.actor.role,
+        } : null,
+        metadata: log.metadata || {},
+      })),
+      summary: {
+        windowHours: 24,
+        failures24h,
+        fallbacks24h,
+        countsByAction,
+      },
+    });
+  } catch (err) { next(err); }
 });
 
 /**
