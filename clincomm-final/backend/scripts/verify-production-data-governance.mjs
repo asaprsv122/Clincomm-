@@ -14,7 +14,7 @@ assertIncludes('backend/src/lib/redisRateLimitStore.ts', 'RedisRateLimitStore', 
 assertIncludes('backend/src/index.ts', 'REDIS_URL', 'REDIS_URL bootstrap');
 assertIncludes('backend/src/index.ts', 'setRateLimitStore(redisRateLimitStore', 'Redis store registration');
 assertIncludes('backend/src/middleware/rateLimit.ts', 'getRateLimitStoreStatus', 'rate-limit store status helper');
-assertIncludes('backend/src/routes/admin.ts', 'rateLimitStore.shared && rateLimitStore.healthy', 'system health uses active rate-limit status');
+assertIncludes('backend/src/services/adminOperationsService.ts', 'rateLimitStore.shared && rateLimitStore.healthy', 'system health uses active rate-limit status');
 assertIncludes('backend/docker/compose.yml', 'clincomm-redis', 'docker compose Redis service');
 
 assertIncludes('backend/prisma/schema.prisma', 'model DataRequest', 'DataRequest model');
@@ -25,7 +25,7 @@ assertIncludes('backend/src/routes/privacy.ts', "export.json", 'privacy request 
 assertIncludes('backend/src/routes/privacy.ts', 'fulfill-delete', 'privacy delete fulfillment route');
 assertIncludes('backend/src/index.ts', "app.use('/api/privacy', privacyRouter)", 'privacy router mounted');
 assertIncludes('backend/scripts/integration-production-flow.ts', "/api/privacy/requests", 'production flow privacy request coverage');
-assertIncludes('backend/src/routes/admin.ts', 'openDataRequests', 'system health open data request count');
+assertIncludes('backend/src/services/adminOperationsService.ts', 'openDataRequests', 'system health open data request count');
 assertIncludes('backend/package.json', 'verify:production', 'production package script');
 
 console.log('Production backend data-governance gates verified.');

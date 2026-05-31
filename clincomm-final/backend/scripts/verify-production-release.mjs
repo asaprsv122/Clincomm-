@@ -17,8 +17,8 @@ mustInclude('src/services/sessionService.ts', 'evaluationModel: verifiedClaims?.
 mustInclude('prisma/schema.prisma', 'scenarioVersion String', 'session scenarioVersion column');
 mustInclude('prisma/schema.prisma', 'scenarioVersions Json?', 'assignment scenarioVersions snapshot column');
 mustInclude('prisma/migrations/20260428030000_scenario_rubric_versioning/migration.sql', 'evaluationVersion', 'scenario/rubric migration');
-mustInclude('src/routes/admin.ts', "format === 'csv'", 'audit CSV export');
-mustInclude('src/routes/admin.ts', 'targetType', 'audit target filters');
+mustInclude('src/services/adminOperationsService.ts', "format === 'csv'", 'audit CSV export');
+mustInclude('src/services/adminOperationsService.ts', 'targetType', 'audit target filters');
 mustInclude('src/services/exportService.ts', 'scenario_version', 'research export scenario version column');
 mustInclude('src/services/exportService.ts', 'Rubric Version', 'xlsx export rubric version column');
 mustInclude('scripts/integration-production-flow.ts', '/api/scenarios', 'production flow scenario endpoint check');

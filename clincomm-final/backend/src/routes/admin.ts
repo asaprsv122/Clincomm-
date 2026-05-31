@@ -4,16 +4,11 @@
 
 import { Router } from 'express';
 import { z } from 'zod';
-import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { audit } from '../middleware/audit.js';
 import { encryptField, decryptField, maskKey } from '../lib/crypto.js';
 import { callLLM, llmErrorHttpResponse, providerForModel, publicLlmErrorMessage, LLMError, type Provider } from '../lib/llm.js';
-import { env } from '../lib/env.js';
-import { getRateLimitStoreStatus } from '../middleware/rateLimit.js';
-import { assertSafeOutboundUrl, UrlSafetyError } from '../lib/urlSafety.js';
-import { DEFAULT_RUBRIC_VERSION, SCENARIO_CATALOG_VERSION, SCENARIO_REGISTRY } from '../lib/scenarios.js';
 import {
   createUser,
   deleteIssueReport,
@@ -24,6 +19,16 @@ import {
   updateIssueReport,
   updateUser,
 } from '../services/adminUserService.js';
+import {
+  deleteLtiPlatform,
+  getInstitution,
+  getReadiness,
+  getRetentionPolicy,
+  listLtiPlatforms,
+  purgeOldSessions,
+  queryAuditLogs,
+  registerLtiPlatform,
+} from '../services/adminOperationsService.js';
 
 export const adminRouter = Router();
 
@@ -33,21 +38,7 @@ adminRouter.use(requireAuth);
 // ─────────── Institution ───────────
 adminRouter.get('/institution', requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
   try {
-    const inst = await prisma.institution.findUnique({
-      where: { id: req.auth!.institutionId },
-      select: {
-        id: true,
-        name: true,
-        shortCode: true,
-        department: true,
-        country: true,
-        createdAt: true,
-        updatedAt: true,
-        _count: { select: { users: true, cohorts: true, ltiPlatforms: true } },
-      },
-    });
-    if (!inst) throw new HttpError(404);
-    res.json({ institution: inst });
+    res.json({ institution: await getInstitution(req.auth!) });
   } catch (err) { next(err); }
 });
 
@@ -56,210 +47,15 @@ adminRouter.get('/institution', requireRole('EDUCATOR', 'ADMIN'), async (req, re
 // Gives institution admins a concise, non-secret checklist for production
 // tenant operations. This is intentionally scoped to the current
 // institution and avoids returning API keys or token material.
-type ReadinessStatus = 'pass' | 'warn' | 'fail';
-function readinessCheck(
-  id: string,
-  label: string,
-  status: ReadinessStatus,
-  detail: string,
-  action?: string,
-) {
-  return { id, label, status, detail, action };
-}
-
 adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const institutionId = req.auth!.institutionId;
-    const [inst, usersByRole, cohorts, ltiPlatforms, recentSessions, pendingReview, flaggedReview, recentAudits, openDataRequests] = await Promise.all([
-      prisma.institution.findUnique({
-        where: { id: institutionId },
-        select: {
-          id: true,
-          name: true,
-          shortCode: true,
-          llmProvider: true,
-          llmApiKeyCipher: true,
-          llmDefaultModel: true,
-          llmMonthlyBudgetUsd: true,
-          llmMonthlyUsageUsd: true,
-        },
-      }),
-      prisma.user.groupBy({ by: ['role'], where: { institutionId, isActive: true }, _count: { _all: true } }),
-      prisma.cohort.count({ where: { institutionId, isArchived: false } }),
-      prisma.ltiPlatform.count({ where: { institutionId } }),
-      prisma.session.count({
-        where: {
-          user: { institutionId },
-          completedAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
-        },
-      }),
-      prisma.session.count({ where: { user: { institutionId }, facultyReviewStatus: 'PENDING' } }),
-      prisma.session.count({ where: { user: { institutionId }, facultyReviewStatus: 'FLAGGED' } }),
-      prisma.auditLog.count({
-        where: {
-          institutionId,
-          createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
-        },
-      }),
-      prisma.dataRequest.count({
-        where: { institutionId, status: { in: ['REQUESTED', 'IN_REVIEW'] } },
-      }),
-    ]);
-    if (!inst) throw new HttpError(404, 'Institution not found');
-
-    let migrationCount: number | null = null;
-    try {
-      const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`SELECT COUNT(*)::bigint AS count FROM _prisma_migrations`;
-      migrationCount = Number(rows[0]?.count ?? 0);
-    } catch {
-      migrationCount = null;
-    }
-
-    const roleCount = Object.fromEntries(usersByRole.map((r) => [r.role, r._count._all]));
-    const studentCount = Number(roleCount.STUDENT || 0);
-    const educatorCount = Number(roleCount.EDUCATOR || 0);
-    const adminCount = Number(roleCount.ADMIN || 0);
-    const llmConfigured = Boolean(inst.llmProvider && inst.llmApiKeyCipher);
-    const budgetConfigured = inst.llmMonthlyBudgetUsd != null;
-    const budgetExceeded = budgetConfigured && inst.llmMonthlyUsageUsd >= (inst.llmMonthlyBudgetUsd || 0);
-
-    const rateLimitStore = getRateLimitStoreStatus();
-
-    const checks = [
-      readinessCheck(
-        'server-evaluation',
-        'Backend-signed evaluation',
-        env.EVALUATION_REQUIRE_SIGNED ? 'pass' : (env.NODE_ENV === 'production' ? 'fail' : 'warn'),
-        env.EVALUATION_REQUIRE_SIGNED
-          ? 'Session scores require a backend-issued evaluation token.'
-          : 'Session scores can be accepted without a backend-issued evaluation token.',
-        env.EVALUATION_REQUIRE_SIGNED ? undefined : 'Set EVALUATION_REQUIRE_SIGNED=true for production operation.',
-      ),
-      readinessCheck(
-        'ai-provider',
-        'Institution AI provider',
-        llmConfigured ? (budgetExceeded ? 'warn' : 'pass') : 'fail',
-        llmConfigured
-          ? `${inst.llmProvider} configured${inst.llmDefaultModel ? ` · model ${inst.llmDefaultModel}` : ''}${budgetConfigured ? ` · $${inst.llmMonthlyUsageUsd.toFixed(2)} / $${inst.llmMonthlyBudgetUsd!.toFixed(2)}` : ' · no monthly cap'}`
-          : 'No institution AI provider/API key is configured.',
-        llmConfigured ? (budgetExceeded ? 'Increase/reset the monthly budget before students begin.' : undefined) : 'Open AI Provider and set the institution key.',
-      ),
-      readinessCheck(
-        'active-admin',
-        'Active admin account',
-        adminCount >= 1 ? 'pass' : 'fail',
-        `${adminCount} active admin account(s).`,
-        adminCount >= 1 ? undefined : 'Create at least one admin account for the institution.',
-      ),
-      readinessCheck(
-        'educator-account',
-        'Educator account',
-        educatorCount >= 1 ? 'pass' : 'warn',
-        `${educatorCount} active educator account(s).`,
-        educatorCount >= 1 ? undefined : 'Create the course educator before importing students.',
-      ),
-      readinessCheck(
-        'student-roster',
-        'Student roster',
-        studentCount >= 1 ? 'pass' : 'warn',
-        `${studentCount} active student account(s).`,
-        studentCount >= 1 ? undefined : 'Import a student roster before assigning practice.',
-      ),
-      readinessCheck(
-        'cohort-setup',
-        'Cohort setup',
-        cohorts >= 1 ? 'pass' : 'warn',
-        `${cohorts} active cohort(s).`,
-        cohorts >= 1 ? undefined : 'Create at least one cohort and assign students.',
-      ),
-      readinessCheck(
-        'lti',
-        'LTI platform',
-        ltiPlatforms >= 1 ? 'pass' : 'warn',
-        `${ltiPlatforms} LTI platform registration(s).`,
-        ltiPlatforms >= 1 ? undefined : 'Register Canvas/Moodle/Blackboard if the institution launches from an LMS.',
-      ),
-      readinessCheck(
-        'scenario-catalog',
-        'Scenario/rubric catalog',
-        SCENARIO_REGISTRY.length > 0 ? 'pass' : 'fail',
-        `${SCENARIO_REGISTRY.length} scenario(s) · catalog ${SCENARIO_CATALOG_VERSION} · rubric ${DEFAULT_RUBRIC_VERSION}.`,
-        SCENARIO_REGISTRY.length > 0 ? undefined : 'Populate the canonical scenario catalog before assigning practice.',
-      ),
-      readinessCheck(
-        'privacy-requests',
-        'Student data request workflow',
-        'pass',
-        openDataRequests > 0 ? openDataRequests + ' open export/delete request(s).' : 'Export/delete request workflow is enabled.',
-        openDataRequests > 0 ? 'Review open privacy requests.' : undefined,
-      ),
-      readinessCheck(
-        'retention',
-        'Retention policy',
-        env.RETENTION_PURGE_DRY_RUN_DEFAULT ? 'pass' : 'warn',
-        `Sessions: ${env.SESSION_RETENTION_DAYS} days · exports: ${env.EXPORT_RETENTION_DAYS} days · purge dry-run default: ${env.RETENTION_PURGE_DRY_RUN_DEFAULT ? 'on' : 'off'}.`,
-        env.RETENTION_PURGE_DRY_RUN_DEFAULT ? undefined : 'Use dry-run as the default before destructive retention purges.',
-      ),
-      readinessCheck(
-        'migrations',
-        'Database migrations',
-        migrationCount && migrationCount > 0 ? 'pass' : 'warn',
-        migrationCount == null ? 'Could not read _prisma_migrations.' : `${migrationCount} migration record(s) found.`,
-        migrationCount && migrationCount > 0 ? undefined : 'Run prisma migrate deploy before inviting a cohort.',
-      ),
-      readinessCheck(
-        'shared-rate-limit-store',
-        'Shared rate-limit store',
-        rateLimitStore.shared && rateLimitStore.healthy ? 'pass' : (env.REDIS_URL ? 'fail' : 'warn'),
-        rateLimitStore.shared
-          ? 'Using ' + rateLimitStore.kind + ' shared store · ' + (rateLimitStore.healthy ? 'healthy' : 'unhealthy: ' + (rateLimitStore.error || 'connection failed'))
-          : 'Using in-process rate limiting only.',
-        rateLimitStore.shared && rateLimitStore.healthy
-          ? undefined
-          : (env.REDIS_URL ? 'Fix Redis connectivity before multi-instance or high-traffic operation.' : 'Set REDIS_URL to enable shared rate limiting for multi-instance or high-traffic operation.'),
-      ),
-      readinessCheck(
-        'node-env',
-        'Runtime mode',
-        env.NODE_ENV === 'production' ? 'pass' : 'warn',
-        `NODE_ENV=${env.NODE_ENV}.`,
-        env.NODE_ENV === 'production' ? undefined : 'Use NODE_ENV=production for a school-facing production environment.',
-      ),
-    ];
-
-    const summary = checks.reduce((acc, c) => {
-      acc[c.status] += 1;
-      return acc;
-    }, { pass: 0, warn: 0, fail: 0 } as Record<ReadinessStatus, number>);
-
-    await audit(req, 'admin.readiness.view', { type: 'institution', id: institutionId });
-
-    res.json({
-      checkedAt: new Date().toISOString(),
-      institution: { id: inst.id, name: inst.name, shortCode: inst.shortCode },
-      summary: {
-        ...summary,
-        operationalReady: summary.fail === 0,
-      },
-      counts: {
-        students: studentCount,
-        educators: educatorCount,
-        admins: adminCount,
-        cohorts,
-        ltiPlatforms,
-        recentSessions,
-        pendingReview,
-        flaggedReview,
-        recentAudits,
-        openDataRequests,
-        scenarios: SCENARIO_REGISTRY.length,
-      },
-      checks,
-    });
+    const readiness = await getReadiness(req.auth!);
+    await audit(req, 'admin.readiness.view', { type: 'institution', id: req.auth!.institutionId });
+    res.json(readiness);
   } catch (err) { next(err); }
 });
 
-// ─────────── Users ───────────
+// Users
 adminRouter.get('/issue-reports', requireRole('ADMIN'), async (req, res, next) => {
   try {
     const { reports, status } = await listIssueReports(req.auth!, req.query as Record<string, unknown>);
@@ -340,15 +136,7 @@ adminRouter.delete('/users/:id', requireRole('ADMIN'), async (req, res, next) =>
 // ─────────── Bulk CSV import ───────────
 // Body: { csv: "email,displayName,studentNumber,role,password\nfoo@...,..." }
 // or an array of {email, displayName, ...}
-function parseOptionalDate(value: string | undefined, label: string): Date | undefined {
-  if (!value) return undefined;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    throw new HttpError(400, `Invalid ${label} date`);
-  }
-  return date;
-}
-
+// Bulk CSV import
 adminRouter.post('/users/import', requireRole('ADMIN'), async (req, res, next) => {
   try {
     const result = await importUsers(req.auth!, req.body);
@@ -362,226 +150,66 @@ adminRouter.post('/users/import', requireRole('ADMIN'), async (req, res, next) =
 // ─────────── LTI Platform registration ───────────
 adminRouter.get('/lti-platforms', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const platforms = await prisma.ltiPlatform.findMany({
-      where: { institutionId: req.auth!.institutionId },
-      select: {
-        id: true, issuer: true, clientId: true, authEndpoint: true,
-        tokenEndpoint: true, jwksEndpoint: true, deploymentIds: true,
-        toolKid: true, toolPublicKey: true, createdAt: true,
-      },
-    });
+    const platforms = await listLtiPlatforms(req.auth!);
     res.json({ platforms });
   } catch (err) { next(err); }
 });
 
-const registerPlatformSchema = z.object({
-  issuer: z.string().url(),
-  clientId: z.string(),
-  authEndpoint: z.string().url(),
-  tokenEndpoint: z.string().url(),
-  jwksEndpoint: z.string().url(),
-  deploymentIds: z.array(z.string()).min(1),
-});
-
 adminRouter.post('/lti-platforms', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const body = registerPlatformSchema.parse(req.body);
-    // SSRF protection: our server later fetches authEndpoint / tokenEndpoint /
-    // jwksEndpoint outbound during LTI launch, so a malicious admin could
-    // register URLs pointing at 127.0.0.1 or cloud metadata (169.254.169.254).
-    // Resolve and block private ranges before persisting.
-    try {
-      await Promise.all([
-        assertSafeOutboundUrl(body.authEndpoint),
-        assertSafeOutboundUrl(body.tokenEndpoint),
-        assertSafeOutboundUrl(body.jwksEndpoint),
-      ]);
-    } catch (urlErr) {
-      if (urlErr instanceof UrlSafetyError) {
-        throw new HttpError(400, `LTI endpoint not allowed: ${urlErr.message}`, urlErr.reason);
-      }
-      throw urlErr;
-    }
-    // Generate an RSA keypair for this tool ↔ platform integration
-    const { privateKey, publicKey } = generateKeyPairSync('rsa', {
-      modulusLength: 2048,
-      publicKeyEncoding: { type: 'spki', format: 'pem' },
-      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
-    });
-    const toolKid = randomUUID();
-    const platform = await prisma.ltiPlatform.create({
-      data: {
-        institution: { connect: { id: req.auth!.institutionId } },
-        issuer: body.issuer,
-        clientId: body.clientId,
-        authEndpoint: body.authEndpoint,
-        tokenEndpoint: body.tokenEndpoint,
-        jwksEndpoint: body.jwksEndpoint,
-        deploymentIds: body.deploymentIds,
-        toolPrivateKey: privateKey,
-        toolPublicKey: publicKey,
-        toolKid,
-      },
-    });
+    const { platform, response } = await registerLtiPlatform(req.auth!, req.body);
     await audit(req, 'admin.lti.register', { type: 'platform', id: platform.id });
-    res.status(201).json({
-      platform: {
-        id: platform.id,
-        issuer: platform.issuer,
-        clientId: platform.clientId,
-        toolKid: platform.toolKid,
-        toolPublicKey: platform.toolPublicKey,
-      },
-      // Helpful URLs the admin must register in their LMS:
-      toolConfig: {
-        loginUrl: `${env.TOOL_BASE_URL}/lti/login`,
-        launchUrl: `${env.TOOL_BASE_URL}/lti/launch`,
-        jwksUrl: `${env.TOOL_BASE_URL}/lti/jwks`,
-        initiateLoginUrl: `${env.TOOL_BASE_URL}/lti/login`,
-        redirectUris: [`${env.TOOL_BASE_URL}/lti/launch`],
-      },
-    });
+    res.status(201).json(response);
   } catch (err) { next(err); }
 });
 
 adminRouter.delete('/lti-platforms/:id', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const p = await prisma.ltiPlatform.findFirst({
-      where: { id: req.params.id as string, institutionId: req.auth!.institutionId },
-    });
-    if (!p) throw new HttpError(404);
-    await prisma.ltiPlatform.delete({ where: { id: p.id } });
-    await audit(req, 'admin.lti.delete', { type: 'platform', id: p.id });
+    const platform = await deleteLtiPlatform(req.auth!, req.params.id as string);
+    await audit(req, 'admin.lti.delete', { type: 'platform', id: platform.id });
     res.json({ ok: true });
   } catch (err) { next(err); }
 });
 
-// ─────────── Audit log query ───────────
-function csvCell(value: unknown): string {
-  const s = value == null ? '' : String(value);
-  return '"' + s.replace(/"/g, '""') + '"';
-}
-
+// Audit log query
 adminRouter.get('/audit', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const { actor, action, since, until, targetType, targetId, format } = req.query as Record<string, string>;
-    const limit = z.coerce.number().int().min(1).max(1000).catch(100).parse(req.query.limit);
-    const sinceDate = parseOptionalDate(since, 'since');
-    const untilDate = parseOptionalDate(until, 'until');
-    const where: any = { institutionId: req.auth!.institutionId };
-    if (actor) where.actorId = actor;
-    if (action) where.action = { startsWith: action };
-    if (targetType) where.targetType = targetType;
-    if (targetId) where.targetId = targetId;
-    if (sinceDate || untilDate) {
-      where.createdAt = {};
-      if (sinceDate) where.createdAt.gte = sinceDate;
-      if (untilDate) where.createdAt.lte = untilDate;
-    }
-    const logs = await prisma.auditLog.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      take: limit,
-      include: { actor: { select: { id: true, displayName: true, email: true, role: true } } },
-    });
-
-    if (format === 'csv') {
+    const result = await queryAuditLogs(req.auth!, req.query as Record<string, unknown>);
+    if (result.kind === 'csv') {
       await audit(req, 'admin.audit.export', {
         type: 'audit_log',
-        metadata: { count: logs.length, filters: { actor, action, since, until, targetType, targetId, limit } },
+        metadata: { count: result.count, filters: result.filters },
       });
-      const header = ['createdAt', 'actorId', 'actorName', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'metadataJson'];
-      const rows = logs.map((l) => [
-        l.createdAt.toISOString(),
-        l.actorId || '',
-        l.actor?.displayName || '',
-        l.actor?.email || '',
-        l.actor?.role || '',
-        l.action,
-        l.targetType || '',
-        l.targetId || '',
-        JSON.stringify(l.metadata || {}),
-      ]);
-      const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\n') + '\n';
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="clincomm-audit-${new Date().toISOString().slice(0, 10)}.csv"`);
-      res.send(csv);
+      res.send(result.csv);
       return;
     }
 
-    res.json({ logs, filters: { actor, action, since, until, targetType, targetId, limit } });
+    res.json({ logs: result.logs, filters: result.filters });
   } catch (err) { next(err); }
 });
 
-// ─────────── Privacy / retention controls ───────────
-// These endpoints help institutions answer basic data-governance questions
-// without adding a separate admin UI yet. Purge is dry-run by default and
-// requires an explicit confirmation string before destructive execution.
+// Privacy / retention controls
 adminRouter.get('/privacy/retention', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const sessionRetentionDays = env.SESSION_RETENTION_DAYS;
-    const exportRetentionDays = env.EXPORT_RETENTION_DAYS;
-    const cutoff = new Date(Date.now() - sessionRetentionDays * 24 * 60 * 60 * 1000);
-    const eligibleSessionCount = await prisma.session.count({
-      where: {
-        user: { institutionId: req.auth!.institutionId },
-        completedAt: { lt: cutoff },
-      },
-    });
-    res.json({
-      policy: {
-        sessionRetentionDays,
-        exportRetentionDays,
-        purgeDryRunDefault: env.RETENTION_PURGE_DRY_RUN_DEFAULT,
-        cutoff: cutoff.toISOString(),
-        notes: [
-          'Exports are streamed responses and are not persisted by the backend in this build.',
-          'Session purge deletes transcript, scores, feedback, and dependent educator reviews for sessions older than the cutoff.',
-        ],
-      },
-      eligibleSessionCount,
-    });
+    res.json(await getRetentionPolicy(req.auth!));
   } catch (err) { next(err); }
 });
 
 adminRouter.post('/privacy/purge-old-sessions', requireRole('ADMIN'), async (req, res, next) => {
   try {
-    const body = z.object({
-      dryRun: z.boolean().optional(),
-      confirm: z.string().optional(),
-    }).parse(req.body || {});
-    const dryRun = body.dryRun ?? env.RETENTION_PURGE_DRY_RUN_DEFAULT;
-    if (!dryRun && body.confirm !== 'PURGE_OLD_SESSIONS') {
-      throw new HttpError(400, 'Set confirm to PURGE_OLD_SESSIONS to run a destructive purge', 'confirmation_required');
-    }
-
-    const cutoff = new Date(Date.now() - env.SESSION_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-    const where = {
-      user: { institutionId: req.auth!.institutionId },
-      completedAt: { lt: cutoff },
-    } as const;
-
-    const eligibleSessionCount = await prisma.session.count({ where });
-    if (!dryRun && eligibleSessionCount > 0) {
-      await prisma.session.deleteMany({ where });
-    }
-
-    await audit(req, dryRun ? 'privacy.retention.dryRun' : 'privacy.retention.purge', {
+    const result = await purgeOldSessions(req.auth!, req.body);
+    await audit(req, result.dryRun ? 'privacy.retention.dryRun' : 'privacy.retention.purge', {
       type: 'institution',
       id: req.auth!.institutionId,
-      metadata: { cutoff: cutoff.toISOString(), eligibleSessionCount, dryRun },
+      metadata: { cutoff: result.cutoff, eligibleSessionCount: result.eligibleSessionCount, dryRun: result.dryRun },
     });
-
-    res.json({
-      dryRun,
-      cutoff: cutoff.toISOString(),
-      eligibleSessionCount,
-      deletedSessionCount: dryRun ? 0 : eligibleSessionCount,
-    });
+    res.json(result);
   } catch (err) { next(err); }
 });
 
-// ─────────── LLM configuration (per-institution API key) ───────────
+// LLM configuration (per-institution API key)
 
 /**
  * GET /api/admin/llm-config
