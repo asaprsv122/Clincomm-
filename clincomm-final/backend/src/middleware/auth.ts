@@ -2,6 +2,9 @@ import type { Request, Response, NextFunction } from 'express';
 import { verifyToken, type AuthClaims } from '../lib/jwt.js';
 import { ACCESS_COOKIE } from '../lib/authSessions.js';
 import { logger } from '../lib/logger.js';
+import { HttpError } from '../lib/http.js';
+
+export { HttpError };
 
 // Extend Express Request with our auth context
 declare global {
@@ -10,24 +13,6 @@ declare global {
       auth?: AuthClaims;
     }
   }
-}
-
-export class HttpError extends Error {
-  constructor(public status: number, message: string = '', public code?: string) {
-    super(message || defaultMessageFor(status));
-  }
-}
-
-function defaultMessageFor(status: number): string {
-  return ({
-    400: 'Bad request',
-    401: 'Unauthorized',
-    403: 'Forbidden',
-    404: 'Not found',
-    409: 'Conflict',
-    429: 'Too many requests',
-    500: 'Internal server error',
-  } as Record<number, string>)[status] || 'Error';
 }
 
 /** Attach req.auth if a valid bearer token is present; fail if missing or invalid. */
