@@ -1,6 +1,6 @@
 # ClinComm
 
-ClinComm is a clinical communication simulation platform for medical education. Students practice with AI simulated patients, receive backend-signed AI evaluation, and save practice records for later review. Educators manage cohorts and assignments. Administrators manage users, AI provider settings, RAG references, issue reports, audit logs, and school-pilot readiness.
+Clinical communication simulation for medical education, with AI patient practice, backend-signed evaluation, and institution-level administration.
 
 ## Project Purpose
 
@@ -15,15 +15,7 @@ Core use cases:
 
 The production posture is institution-managed and authenticated. Demo/offline fallbacks are disabled by default for school testing.
 
-## Architecture
-
-```text
-clincomm-school-pilot-v5/
-+-- render.yaml
-`-- clincomm-final/
-    |-- backend/    Express + TypeScript + Prisma + PostgreSQL
-    `-- frontend/   React + Vite
-```
+## Tech Stack
 
 Backend:
 
@@ -40,8 +32,26 @@ Frontend:
 
 - React 18
 - Vite
+- TypeScript
 - lucide-react
 - Recharts
+
+Infrastructure:
+
+- Render Docker web service
+- Render PostgreSQL
+- Optional Redis shared rate limiting
+- Cloudflare Pages or another static host for the Vite frontend
+
+## Architecture
+
+```text
+clincomm-school-pilot-v5/
++-- render.yaml
+`-- clincomm-final/
+    |-- backend/    Express + TypeScript + Prisma + PostgreSQL
+    `-- frontend/   React + Vite + TypeScript
+```
 
 Primary backend mounts:
 
