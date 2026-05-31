@@ -1,8 +1,0 @@
-node_modules/
-dist/
-.env
-.env.local
-.env.production
-*.log
-.DS_Store
-/prisma/migrations/migration_lock.toml.local

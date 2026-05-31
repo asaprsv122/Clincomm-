@@ -14,6 +14,9 @@
 **/out/
 **/release/
 
+# Local Prisma artifacts
+**/prisma/migrations/migration_lock.toml.local
+
 # Logs and test artifacts
 *.log
 **/npm-debug.log*
