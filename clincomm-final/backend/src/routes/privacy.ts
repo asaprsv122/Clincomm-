@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { audit } from '../middleware/audit.js';
+import { asyncRoute } from '../lib/http.js';
 
 export const privacyRouter = Router();
 privacyRouter.use(requireAuth);
@@ -62,8 +63,7 @@ async function loadVisibleRequest(req: any, id: string) {
 }
 
 // GET /api/privacy/requests?status=REQUESTED&type=EXPORT
-privacyRouter.get('/requests', async (req, res, next) => {
-  try {
+privacyRouter.get('/requests', asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const { status, type } = req.query as Record<string, string>;
     const limit = z.coerce.number().int().min(1).max(100).catch(50).parse(req.query.limit);
@@ -81,14 +81,12 @@ privacyRouter.get('/requests', async (req, res, next) => {
     });
     await audit(req, 'privacy.request.list', { type: 'dataRequest', metadata: { count: requests.length, status, requestType: type } });
     res.json({ requests });
-  } catch (err) { next(err); }
-});
+}));
 
 // POST /api/privacy/requests
 // Students can request their own export/delete. Admins can open a request on a
 // student's behalf when a school privacy office receives the request outside ClinComm.
-privacyRouter.post('/requests', async (req, res, next) => {
-  try {
+privacyRouter.post('/requests', asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const body = z.object({
       type: requestTypeSchema,
@@ -115,12 +113,10 @@ privacyRouter.post('/requests', async (req, res, next) => {
     });
     await audit(req, 'privacy.request.create', { type: 'dataRequest', id: dataRequest.id, metadata: { requestType: body.type, targetUserId: target.id } });
     res.status(201).json({ request: dataRequest });
-  } catch (err) { next(err); }
-});
+}));
 
 // PATCH /api/privacy/requests/:id/status
-privacyRouter.patch('/requests/:id/status', requireRole('ADMIN'), async (req, res, next) => {
-  try {
+privacyRouter.patch('/requests/:id/status', requireRole('ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const requestId = routeParam(req.params.id);
     const body = z.object({
@@ -152,14 +148,12 @@ privacyRouter.patch('/requests/:id/status', requireRole('ADMIN'), async (req, re
       metadata: { from: existing.status, to: body.status, requestType: existing.type },
     });
     res.json({ request: dataRequest });
-  } catch (err) { next(err); }
-});
+}));
 
 // GET /api/privacy/requests/:id/export.json
 // Streams a JSON copy of the target user's ClinComm practice data. Students can
 // download their own; admins can download for any request in their institution.
-privacyRouter.get('/requests/:id/export.json', async (req, res, next) => {
-  try {
+privacyRouter.get('/requests/:id/export.json', asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const dataRequest = await loadVisibleRequest(req, routeParam(req.params.id));
     if (dataRequest.type !== 'EXPORT') throw new HttpError(400, 'This request is not an export request', 'wrong_request_type');
@@ -211,15 +205,13 @@ privacyRouter.get('/requests/:id/export.json', async (req, res, next) => {
         'Audit logs are retained separately for institutional security/compliance and are not included in student self-service exports.',
       ],
     });
-  } catch (err) { next(err); }
-});
+}));
 
 // POST /api/privacy/requests/:id/fulfill-delete
 // Deletes practice records for the target user and marks the request completed.
 // The user account and audit logs are intentionally preserved for access control
 // and institutional security records.
-privacyRouter.post('/requests/:id/fulfill-delete', requireRole('ADMIN'), async (req, res, next) => {
-  try {
+privacyRouter.post('/requests/:id/fulfill-delete', requireRole('ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const requestId = routeParam(req.params.id);
     const body = z.object({ confirm: z.string() }).parse(req.body || {});
@@ -259,5 +251,4 @@ privacyRouter.post('/requests/:id/fulfill-delete', requireRole('ADMIN'), async (
 
     const updated = await prisma.dataRequest.findUnique({ where: { id: dataRequest.id }, select: requestSelect() });
     res.json({ request: updated, deleted: { sessions: sessionCount, assignmentCompletions: assignmentCompletionCount } });
-  } catch (err) { next(err); }
-});
+}));
