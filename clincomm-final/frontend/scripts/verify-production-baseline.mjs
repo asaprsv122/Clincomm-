@@ -14,6 +14,6 @@ assertIncludes('frontend/src/main.jsx', 'runtimeConfig.allowAnonymousDemo', 'ano
 assertIncludes('frontend/src/pages/Login.jsx', 'runtimeConfig.enableDemoAccounts', 'sample account gate');
 assertIncludes('frontend/src/App.jsx', 'runtimeConfig.allowLocalRecordFallback', 'local record fallback gate');
 assertIncludes('frontend/src/App.jsx', '/api/evaluations/session', 'server evaluation endpoint usage');
-assertIncludes('frontend/src/Educator.jsx', 'runtimeConfig.allowEducatorSampleData', 'educator sample-data gate');
+assertIncludes('frontend/src/features/educator/Educator.jsx', 'runtimeConfig.allowEducatorSampleData', 'educator sample-data gate');
 
 console.log('Production frontend baseline gates verified.');

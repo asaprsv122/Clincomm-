@@ -18,10 +18,10 @@ assertIncludes('frontend/src/lib/apiClient.js', 'memoryAccessToken', 'memory acc
 assertIncludes('frontend/src/lib/AuthContext.jsx', 'HttpOnly auth', 'cookie rehydration comment');
 assertIncludes('frontend/src/lib/apiClient.js', 'authHeader', 'proxy auth header helper');
 assertIncludes('frontend/src/main.jsx', '/api/proxy/anthropic', 'backend proxy routing');
-assertIncludes('frontend/src/Educator.jsx', 'Faculty review queue', 'review queue UI');
-assertIncludes('frontend/src/Educator.jsx', 'ReviewStatusBadge', 'review status badge UI');
-assertIncludes('frontend/src/Educator.jsx', "/api/reviews/sessions/${session.id}/status", 'review status API usage');
+assertIncludes('frontend/src/features/educator/Educator.jsx', 'Faculty review queue', 'review queue UI');
+assertIncludes('frontend/src/features/educator/Educator.jsx', 'ReviewStatusBadge', 'review status badge UI');
+assertIncludes('frontend/src/features/educator/Educator.jsx', "/api/reviews/sessions/${session.id}/status", 'review status API usage');
 assertNotIncludes('frontend/src/main.jsx', "localStorage.getItem('clincomm.accessToken')", 'direct access-token read in main');
-assertNotIncludes('frontend/src/Educator.jsx', "localStorage.getItem('clincomm.accessToken')", 'direct access-token read in educator');
+assertNotIncludes('frontend/src/features/educator/Educator.jsx', "localStorage.getItem('clincomm.accessToken')", 'direct access-token read in educator');
 
 console.log('Production frontend review workflow gates verified.');

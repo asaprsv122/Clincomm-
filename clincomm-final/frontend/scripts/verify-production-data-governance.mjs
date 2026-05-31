@@ -9,12 +9,12 @@ function assertIncludes(rel, needle, label = needle) {
   if (!text.includes(needle)) throw new Error(`${rel} is missing ${label}`);
 }
 
-assertIncludes('frontend/src/Admin.jsx', "nav_privacy", 'data request sidebar label');
-assertIncludes('frontend/src/Admin.jsx', 'PrivacyRequestsView', 'privacy requests admin view');
-assertIncludes('frontend/src/Admin.jsx', '/api/privacy/requests', 'privacy requests API usage');
-assertIncludes('frontend/src/Admin.jsx', 'fulfill-delete', 'delete fulfillment action');
-assertIncludes('frontend/src/Admin.jsx', 'export.json', 'student data export action');
-assertIncludes('frontend/src/Admin.jsx', 'openDataRequests', 'system health data request count');
+assertIncludes('frontend/src/features/admin/Admin.jsx', "nav_privacy", 'data request sidebar label');
+assertIncludes('frontend/src/features/admin/Admin.jsx', 'PrivacyRequestsView', 'privacy requests admin view');
+assertIncludes('frontend/src/features/admin/Admin.jsx', '/api/privacy/requests', 'privacy requests API usage');
+assertIncludes('frontend/src/features/admin/Admin.jsx', 'fulfill-delete', 'delete fulfillment action');
+assertIncludes('frontend/src/features/admin/Admin.jsx', 'export.json', 'student data export action');
+assertIncludes('frontend/src/features/admin/Admin.jsx', 'openDataRequests', 'system health data request count');
 assertIncludes('frontend/package.json', 'verify:production', 'production frontend verify script');
 
 console.log('Production frontend data-governance gates verified.');

@@ -9,10 +9,10 @@ function assertIncludes(rel, needle, label = needle) {
   if (!text.includes(needle)) throw new Error(`${rel} is missing ${label}`);
 }
 
-assertIncludes('frontend/src/Admin.jsx', 'System health check', 'admin system health UI copy');
-assertIncludes('frontend/src/Admin.jsx', '/api/admin/readiness', 'system health API usage');
-assertIncludes('frontend/src/Admin.jsx', 'ReadinessCard', 'system health card component');
-assertIncludes('frontend/src/Admin.jsx', 'ReadinessBadge', 'system health detailed checks');
+assertIncludes('frontend/src/features/admin/Admin.jsx', 'System health check', 'admin system health UI copy');
+assertIncludes('frontend/src/features/admin/Admin.jsx', '/api/admin/readiness', 'system health API usage');
+assertIncludes('frontend/src/features/admin/Admin.jsx', 'ReadinessCard', 'system health card component');
+assertIncludes('frontend/src/features/admin/Admin.jsx', 'ReadinessBadge', 'system health detailed checks');
 assertIncludes('frontend/package.json', 'verify:production', 'production frontend verify script');
 
 console.log('Production frontend system-health gates verified.');

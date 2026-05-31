@@ -9,12 +9,12 @@ mustInclude('src/App.jsx', "SCENARIO_CATALOG_VERSION = '2026.04-production'", 'f
 mustInclude('src/App.jsx', 'RAW_SCENARIOS.map', 'frontend scenario version enrichment');
 mustInclude('src/App.jsx', 'scenarioVersion: record.scenarioVersion', 'session save scenarioVersion payload');
 mustInclude('src/App.jsx', 'rubricVersion: record.rubricVersion', 'session save rubricVersion payload');
-mustInclude('src/Admin.jsx', 'actorFilter', 'audit actor filter');
-mustInclude('src/Admin.jsx', 'targetTypeFilter', 'audit target type filter');
-mustInclude('src/Admin.jsx', 'format: \'csv\'', 'audit CSV export request');
-mustInclude('src/Admin.jsx', 'selectedMetadata', 'audit metadata modal');
-mustInclude('src/Admin.jsx', 'readiness_scenarios', 'system health scenario count');
-mustInclude('src/Educator.jsx', 'Evaluation traceability', 'educator session traceability panel');
-mustInclude('src/Educator.jsx', 'TraceMeta', 'educator trace metadata component');
+mustInclude('src/features/admin/Admin.jsx', 'actorFilter', 'audit actor filter');
+mustInclude('src/features/admin/Admin.jsx', 'targetTypeFilter', 'audit target type filter');
+mustInclude('src/features/admin/Admin.jsx', 'format: \'csv\'', 'audit CSV export request');
+mustInclude('src/features/admin/Admin.jsx', 'selectedMetadata', 'audit metadata modal');
+mustInclude('src/features/admin/Admin.jsx', 'readiness_scenarios', 'system health scenario count');
+mustInclude('src/features/educator/Educator.jsx', 'Evaluation traceability', 'educator session traceability panel');
+mustInclude('src/features/educator/Educator.jsx', 'TraceMeta', 'educator trace metadata component');
 
 console.log('Production frontend scenario traceability gates verified.');
