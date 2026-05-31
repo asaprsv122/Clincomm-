@@ -10,7 +10,7 @@ function assertIncludes(rel, needle, label = needle) {
 }
 
 assertIncludes('backend/src/index.ts', "'/api/evaluations'", 'evaluations router mount');
-assertIncludes('backend/src/routes/evaluations.ts', 'signEvaluationToken', 'signed backend evaluation token');
+assertIncludes('backend/src/services/evaluationService.ts', 'signEvaluationToken', 'signed backend evaluation token');
 assertIncludes('backend/src/services/sessionService.ts', 'EVALUATION_REQUIRE_SIGNED', 'signed evaluation requirement');
 assertIncludes('backend/src/services/sessionService.ts', 'transcriptHash', 'transcript hash verification');
 assertIncludes('backend/src/lib/env.ts', 'EVALUATION_REQUIRE_SIGNED', 'evaluation integrity env flag');
