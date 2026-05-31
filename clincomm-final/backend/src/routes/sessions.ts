@@ -95,7 +95,7 @@ const issueReportSchema = z.object({
 });
 
 function initialFacultyReviewStatus(scores: { overall?: number | null; safety?: number | null }): 'PENDING' | 'FLAGGED' {
-  // School pilots should surface likely high-value review work immediately.
+  // Production deployments should surface likely high-value review work immediately.
   // Keep this conservative: do not change scores, only queue faculty attention.
   if (scores.safety != null && scores.safety < 6) return 'FLAGGED';
   if (scores.overall != null && scores.overall < 5.5) return 'FLAGGED';

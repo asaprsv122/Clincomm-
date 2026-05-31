@@ -12,7 +12,7 @@ import {
 
 export const scenariosRouter = Router();
 
-// Canonical scenario/rubric catalog. Keep this authenticated for school pilots so
+// Canonical scenario/rubric catalog. Keep this authenticated for production so
 // institutions do not accidentally expose draft catalog metadata publicly. The
 // response contains no patient persona prompts or hidden standardized-patient rules.
 scenariosRouter.get('/', requireAuth, (req, res) => {

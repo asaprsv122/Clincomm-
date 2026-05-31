@@ -4,9 +4,9 @@ import { URL } from 'node:url';
 import type { RateLimitStore } from '../middleware/rateLimit.js';
 
 /**
- * Minimal Redis client for the school-pilot rate limiter.
+ * Minimal Redis client for the production rate limiter.
  *
- * Why this exists instead of pulling in a large dependency: the pilot build keeps
+ * Why this exists instead of pulling in a large dependency: the current build keeps
  * the backend dependency surface small. The implementation is intentionally
  * narrow: AUTH/SELECT/PING/EVAL/QUIT over RESP2, enough for an atomic token
  * bucket counter. For a high-scale production launch, replacing this file with

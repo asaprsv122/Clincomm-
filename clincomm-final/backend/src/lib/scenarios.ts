@@ -1,4 +1,4 @@
-export const SCENARIO_CATALOG_VERSION = '2026.04-pilot';
+export const SCENARIO_CATALOG_VERSION = '2026.04-production';
 export const DEFAULT_SCENARIO_VERSION = SCENARIO_CATALOG_VERSION;
 export const DEFAULT_RUBRIC_VERSION = 'clincomm-communication-rubric-v1';
 export const DEFAULT_EVALUATION_VERSION = 'server-evaluator-v1';

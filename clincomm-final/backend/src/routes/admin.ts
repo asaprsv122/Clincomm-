@@ -231,7 +231,6 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
       summary: {
         ...summary,
         operationalReady: summary.fail === 0,
-        pilotReady: summary.fail === 0,
       },
       counts: {
         students: studentCount,

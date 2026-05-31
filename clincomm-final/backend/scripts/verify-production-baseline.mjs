@@ -16,4 +16,4 @@ assertIncludes('backend/src/routes/sessions.ts', 'transcriptHash', 'transcript h
 assertIncludes('backend/src/lib/env.ts', 'EVALUATION_REQUIRE_SIGNED', 'evaluation integrity env flag');
 assertIncludes('backend/prisma/migrations/20260428000000_initial/migration.sql', 'CREATE TABLE "Session"', 'initial Prisma migration');
 
-console.log('School-trial backend gates verified.');
+console.log('Production backend baseline gates verified.');

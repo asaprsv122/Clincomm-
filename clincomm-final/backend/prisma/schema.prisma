@@ -171,7 +171,7 @@ model Session {
   scenarioId     String                     // client-known id e.g. "anxiety-james"
   scenarioTitle  String
   scenarioCategory String                   // depression, anxiety, ...
-  scenarioVersion String       @default("2026.04-pilot")
+  scenarioVersion String       @default("2026.04-production")
   rubricVersion   String       @default("clincomm-communication-rubric-v1")
 
   // Evaluation traceability: lets faculty and institutions audit which rubric/model
@@ -201,7 +201,7 @@ model Session {
   techniquesUsed Json?                      // string[] of technique names the evaluator tagged
   expertDemoText String?        @db.Text
 
-  // Faculty workflow for school pilots. AI feedback remains formative; these
+  // Faculty workflow for production deployments. AI feedback remains formative; these
   // fields let educators/admins mark sessions as reviewed or requiring follow-up
   // without changing the original AI scores. Values: PENDING | REVIEWED | FLAGGED.
   facultyReviewStatus String    @default("PENDING")

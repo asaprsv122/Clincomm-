@@ -70,13 +70,13 @@ const STRINGS = {
   hero_title: { en: 'Practice clinical\ncommunication.\nWith a patient who\nactually responds.', zh: '練習臨床溝通。\n面對會真的反應的病人。' },
   hero_sub: { en: 'Simulated patients across clinical specialties, each with behavioural response rules grounded in clinical literature. Get expert-level feedback on every session.', zh: '跨專科模擬病人,行為反應以臨床文獻為本。每場練習獲得專家級回饋。' },
   hero_cta_try: { en: 'Try a session', zh: '開始練習' },
-  hero_cta_demo: { en: '60-second demo', zh: '60 秒體驗' },
+  hero_cta_demo: { en: 'Quick overview', zh: '快速導覽' },
   three_principles: { en: 'Three principles behind every session', zh: '每場練習背後的三項設計原則' },
   p1_title: { en: 'Behaviourally differentiated personas', zh: '行為差異化的人格設計' },
   p1_body: { en: 'Each patient responds differently to correct vs. incorrect intervention — so you can actually learn what works.', zh: '每位病人對正確與錯誤介入有差異反應──讓你真的學到什麼有效。' },
   p2_title: { en: 'Key-moment annotation', zh: '關鍵時刻註記' },
   p2_body: { en: 'After each session, the supervisor pinpoints up to five pivotal turns and offers a concrete model response.', zh: '每場練習後,督導標出最多 5 個關鍵時刻,並附具體示範句。' },
-  p3_title: { en: 'Expert demonstration', zh: '專家版本示範' },
+  p3_title: { en: 'Expert example', zh: '專家版本範例' },
   p3_body: { en: 'See how a senior clinician would have handled the same patient from the same opening — worked-example learning.', zh: '看看資深臨床人員如何處理同一位病人──示例式學習。' },
   featured: { en: 'Featured scenarios', zh: '情境推薦' },
   browse_all: { en: 'Browse all scenarios', zh: '查看全部情境' },
@@ -231,7 +231,7 @@ const STRINGS = {
   expert_tab_mine: { en: 'Your session', zh: '你的對話' },
   expert_tab_exp: { en: 'Expert version', zh: '專家版本' },
   expert_note: { en: 'What the expert does differently', zh: '專家的關鍵差異' },
-  expert_failed: { en: 'Expert demonstration unavailable for this session.', zh: '此場次無法生成專家示範' },
+  expert_failed: { en: 'Expert example unavailable for this session.', zh: '此場次無法生成專家範例' },
   arousal_timeline: { en: 'Patient response intensity', zh: '病人反應強度變化' },
   arousal_timeline_sub: { en: 'Trend across patient replies. Lower means withdrawn or settled; higher means heightened distress.', zh: '依病人每次回覆呈現變化。低代表退縮或穩定，高代表焦慮、激動或危急。' },
   arousal_axis_low: { en: 'Withdrawn', zh: '退縮' },
@@ -249,7 +249,7 @@ const STRINGS = {
   hold_to_speak: { en: 'Hold to speak', zh: '按住說話' },
   listening: { en: 'Listening…', zh: '聆聽中…' },
   analyzing: { en: 'Analyzing your session…', zh: '正在分析你的表現…' },
-  analyzing_sub: { en: 'AI supervisor scoring + key moments + expert demo', zh: 'AI 督導評分、標記關鍵時刻、生成專家示範' },
+  analyzing_sub: { en: 'AI supervisor scoring + key moments + expert example', zh: 'AI 督導評分、標記關鍵時刻、生成專家範例' },
   eval_failed_t: { en: 'Evaluation failed', zh: '評分失敗' },
   eval_failed_s: { en: 'The AI service is temporarily unavailable. This may be due to API quota limits or network issues. Your session has NOT been saved — you can retry or discard.', zh: 'AI 服務暫時無法使用，可能是 API 額度不足或網路問題。本場練習尚未儲存，你可以重試或放棄。' },
   eval_failed_detail: { en: 'Error detail', zh: '錯誤細節' },
@@ -306,7 +306,7 @@ const STRINGS = {
   ob_role_educator: { en: 'Educator / clinician', zh: '教育工作者/臨床醫師' },
   ob_role_educator_sub: { en: 'I manage student practice', zh: '我管理學生練習與成效' },
   ob_role_reviewer: { en: 'Reviewer / judge', zh: '評審/審查者' },
-  ob_role_reviewer_sub: { en: 'Show me what this does in 60 seconds', zh: '60 秒快速體驗' },
+  ob_role_reviewer_sub: { en: 'Preview the workflow quickly', zh: '快速預覽流程' },
   ob_step2_title: { en: 'How it works', zh: '運作方式' },
   ob_step2_p1: { en: 'Choose a patient. Talk to them — by typing or by voice.', zh: '選一位病人。用打字或語音和他對話。' },
   ob_step2_p2: { en: 'Each patient responds differently based on what you say. Bad interventions make them withdraw. Good ones open them up.', zh: '每位病人會根據你的話做出反應。錯誤介入會讓他退縮,恰當的會讓他打開。' },
@@ -315,8 +315,8 @@ const STRINGS = {
   ob_step3_sub: { en: 'You can explore the full library later.', zh: '之後可以探索完整情境庫' },
   ob_start: { en: 'Start session →', zh: '開始練習 →' },
   ob_next: { en: 'Next', zh: '下一步' },
-  // demo badge
-  demo_badge: { en: 'DEMO MODE', zh: '展示模式' },
+  // preview badge
+  demo_badge: { en: 'PREVIEW MODE', zh: '預覽模式' },
 };
 function makeT(locale) { return (key, ...args) => { const entry = STRINGS[key]; if (!entry) return key; const val = entry[locale] ?? entry.en; return typeof val === 'function' ? val(...args) : val; }; }
 
@@ -436,7 +436,7 @@ const SPECIALTY_BY_ID = Object.fromEntries(SPECIALTIES.map(s => [s.id, s]));
 // ─────────────────────────────────────────────────────────────
 // Scenarios — multi-specialty library
 // ─────────────────────────────────────────────────────────────
-const SCENARIO_CATALOG_VERSION = '2026.04-pilot';
+const SCENARIO_CATALOG_VERSION = '2026.04-production';
 const RUBRIC_VERSION = 'clincomm-communication-rubric-v1';
 const RAW_SCENARIOS = [
   {
@@ -3425,8 +3425,8 @@ function scenarioField(scenario, field, locale) {
 // Storage & API
 // ─────────────────────────────────────────────────────────────
 // Records persist to the backend API. Local storage fallback is disabled by
-// default for school pilots and can be re-enabled only with
-// VITE_ALLOW_LOCAL_RECORD_FALLBACK=true for booth/offline demos.
+// default for production deployments and can be re-enabled only with
+// VITE_ALLOW_LOCAL_RECORD_FALLBACK=true for controlled offline previews.
 // ─────────────────────────────────────────────────────────────
 const STORAGE_KEY = 'clincomm-records-v1';
 const PREFS_KEY = 'clincomm-prefs-v2';
@@ -3515,7 +3515,7 @@ async function loadRecords() {
       console.warn('[records] backend fetch failed, falling back to local:', err.message);
     }
   }
-  // Local fallback is only for explicit demo/offline mode.
+  // Local fallback is only for explicit preview/offline mode.
   if (!runtimeConfig.allowLocalRecordFallback) return [];
   try { const r = await window.storage.get(STORAGE_KEY); return r?.value ? JSON.parse(r.value) : []; } catch { return []; }
 }
@@ -4202,7 +4202,7 @@ export default function App() {
   const t = useMemo(() => makeT(locale), [locale]);
 
   useEffect(() => {
-    // Detect demo mode via URL param
+    // Detect preview mode via URL param.
     try {
       const params = new URLSearchParams(window.location.search);
       if (runtimeConfig.allowAnonymousDemo && params.get('demo') === '1') setDemoMode(true);
@@ -4232,7 +4232,7 @@ export default function App() {
     const persisted = await saveRecord(rec);
     const next = [persisted, ...records];
     setRecords(next);
-    // Mirror to localStorage only when explicit demo/offline fallback is enabled.
+    // Mirror to localStorage only when explicit preview/offline fallback is enabled.
     if (runtimeConfig.allowLocalRecordFallback) {
       try { await saveRecords(next); } catch {}
     }

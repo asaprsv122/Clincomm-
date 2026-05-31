@@ -33,7 +33,7 @@ const schema = z.object({
   FRONTEND_BASE_URL: z.string().url().default('http://localhost:5173'),
 
   // LLM provider keys — only used by the seed script to bootstrap the
-  // demo institution. In production, each institution sets its own key
+  // local sample institution. In production, each institution sets its own key
   // via the admin console; runtime reads from the (encrypted) DB field.
   ANTHROPIC_KEY: z.string().optional(),
   OPENAI_KEY: z.string().optional(),
@@ -50,12 +50,12 @@ const schema = z.object({
   LLM_ALLOW_CLIENT_MODEL_OVERRIDE: envBoolean.default(false),
   LLM_ALLOW_RAG_OPTOUT: envBoolean.default(false),
 
-  // School-pilot integrity: production requires evaluations to be issued by
+  // Evaluation integrity: production requires evaluations to be issued by
   // the backend and attached as a signed token when sessions are saved.
   EVALUATION_REQUIRE_SIGNED: envBoolean.optional(),
   EVALUATION_TOKEN_TTL: z.string().default('24h'),
 
-  // Data-governance knobs for school pilots. These do not run automatically;
+  // Data-governance knobs for production operations. These do not run automatically;
   // admins can inspect and run dry-run purges via /api/admin/privacy/retention.
   SESSION_RETENTION_DAYS: z.coerce.number().int().positive().default(365),
   EXPORT_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
@@ -77,7 +77,7 @@ export const env = {
 };
 
 const deploymentCorsOrigins = [
-  // Cloudflare Pages production and current preview domains for this pilot.
+  // Cloudflare Pages production and current preview domains.
   // Keep these as a deployment safety net so Render env drift does not break login.
   'https://clincomm.pages.dev',
   'https://d9ca1913.clincomm.pages.dev',

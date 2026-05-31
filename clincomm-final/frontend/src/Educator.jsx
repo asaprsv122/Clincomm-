@@ -45,12 +45,12 @@ const STRINGS = {
   open_menu: { en: 'Open menu', zh: '開啟選單' },
   close_menu: { en: 'Close menu', zh: '關閉選單' },
   sign_out: { en: 'Sign out', zh: '登出' },
-  instructor_demo: { en: 'Course manager (demo)', zh: '課程管理者（展示）' },
+  instructor_demo: { en: 'Course manager (sample)', zh: '課程管理者（範例）' },
 
   // Overview
   class_dashboard: { en: 'CLASS DASHBOARD', zh: '班級儀表板' },
   live: { en: 'Live', zh: '即時' },
-  demo_data: { en: 'Demo data', zh: '展示資料' },
+  demo_data: { en: 'Sample data', zh: '範例資料' },
   overview_summary: {
     en: (students, sessions, avg) => `${students} students · ${sessions} sessions completed this term · class average`,
     zh: (students, sessions, avg) => `${students} 位學生 · 本學期完成 ${sessions} 次練習 · 班級平均`,
@@ -664,9 +664,8 @@ function EducatorUserCard({ t }) {
 // OVERVIEW
 // ─────────────────────────────────────────────────────────────
 function Overview({ onSelectStudent, institution, t }) {
-  // Phase 3: fetch real data from backend. If the call fails (no backend,
-  // not logged in, network error), we gracefully fall back to the hardcoded
-  // demo data so the app still looks alive.
+  // Fetch real data from backend. If sample data is explicitly enabled and the
+  // call fails, the console can fall back to static sample data.
   const [apiData, setApiData] = useState(null);
   const [apiErr, setApiErr] = useState(null);
   const [members, setMembers] = useState(null);  // real cohort members (for alerts)
@@ -771,7 +770,7 @@ function Overview({ onSelectStudent, institution, t }) {
         topStudents: apiData.topStudents || [],
       };
     }
-    // Fallback — only for explicit demo/sample-data mode.
+    // Fallback — only for explicit sample-data mode.
     if (!runtimeConfig.allowEducatorSampleData) {
       return {
         source: 'unavailable',

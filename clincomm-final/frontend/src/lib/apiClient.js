@@ -7,7 +7,7 @@
 //   - JSON parsing + error normalization
 //   - Base URL from VITE_API_BASE_URL env var (default: http://localhost:4000)
 //
-// School-pilot posture: access tokens are kept in memory by default. The
+// Production posture: access tokens are kept in memory by default. The
 // backend also sets HttpOnly access/refresh cookies, so page reloads can
 // rehydrate via /api/auth/me without keeping JWTs in localStorage.
 // ─────────────────────────────────────────────────────────────

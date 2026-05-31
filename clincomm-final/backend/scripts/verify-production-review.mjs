@@ -18,4 +18,4 @@ assertIncludes('backend/src/routes/admin.ts', "'/privacy/retention'", 'retention
 assertIncludes('backend/src/routes/admin.ts', "'/privacy/purge-old-sessions'", 'retention purge endpoint');
 assertIncludes('backend/src/lib/env.ts', 'SESSION_RETENTION_DAYS', 'retention env configuration');
 
-console.log('Pilot v2 backend gates verified.');
+console.log('Production backend review workflow gates verified.');

@@ -16,11 +16,11 @@
     "worker:dev": "wrangler dev",
     "worker:deploy": "wrangler deploy",
     "verify:case-sheet": "node scripts/verify-case-sheet.mjs",
-    "verify:school-trial": "node scripts/verify-school-trial.mjs",
-    "verify:pilot-v2": "node scripts/verify-pilot-v2.mjs",
-    "verify:pilot-v3": "node scripts/verify-pilot-v3.mjs",
-    "verify:pilot-v4": "node scripts/verify-pilot-v4.mjs",
-    "verify:pilot-v5": "node scripts/verify-pilot-v5.mjs"
+    "verify:baseline": "node scripts/verify-production-baseline.mjs",
+    "verify:review-workflow": "node scripts/verify-production-review.mjs",
+    "verify:system-health": "node scripts/verify-production-system-health.mjs",
+    "verify:data-governance": "node scripts/verify-production-data-governance.mjs",
+    "verify:production": "node scripts/verify-production-release.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.383.0",

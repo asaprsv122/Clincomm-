@@ -21,7 +21,7 @@ mustInclude('src/routes/admin.ts', "format === 'csv'", 'audit CSV export');
 mustInclude('src/routes/admin.ts', 'targetType', 'audit target filters');
 mustInclude('src/services/exportService.ts', 'scenario_version', 'research export scenario version column');
 mustInclude('src/services/exportService.ts', 'Rubric Version', 'xlsx export rubric version column');
-mustInclude('scripts/integration-pilot-flow.ts', '/api/scenarios', 'pilot flow scenario endpoint check');
-mustInclude('scripts/integration-pilot-flow.ts', 'format=csv', 'pilot flow audit CSV check');
+mustInclude('scripts/integration-production-flow.ts', '/api/scenarios', 'production flow scenario endpoint check');
+mustInclude('scripts/integration-production-flow.ts', 'format=csv', 'production flow audit CSV check');
 
-console.log('Pilot v5 backend gates verified.');
+console.log('Production backend scenario traceability gates verified.');

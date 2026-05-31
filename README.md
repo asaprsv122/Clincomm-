@@ -4,16 +4,16 @@ Clinical communication simulation for medical education, with AI patient practic
 
 ## Project Purpose
 
-ClinComm is designed for school pilots and clinical communication training.
+ClinComm is designed for institution-managed clinical communication training.
 
 Core use cases:
 
 - Students complete scenario-based AI patient conversations.
 - Students receive structured AI feedback and scores.
 - Educators assign scenarios to cohorts and review completion.
-- Administrators configure institution-level users, cohorts, AI providers, RAG references, privacy workflows, and readiness checks.
+- Administrators configure institution-level users, cohorts, AI providers, RAG references, privacy workflows, and system health checks.
 
-The production posture is institution-managed and authenticated. Demo/offline fallbacks are disabled by default for school testing.
+The production posture is institution-managed and authenticated. Sample/offline fallbacks are disabled by default for production deployments.
 
 ## Tech Stack
 
@@ -46,7 +46,7 @@ Infrastructure:
 ## Architecture
 
 ```text
-clincomm-school-pilot-v5/
+ClinComm/
 +-- render.yaml
 `-- clincomm-final/
     |-- backend/    Express + TypeScript + Prisma + PostgreSQL
@@ -169,7 +169,7 @@ Important frontend variables:
 - `VITE_DEFAULT_INSTITUTION_CODE`
 - `VITE_ACCESS_TOKEN_STORAGE`
 
-Recommended school-pilot frontend settings:
+Recommended production frontend settings:
 
 ```env
 VITE_ENABLE_DEMO_ACCOUNTS=false
@@ -235,7 +235,7 @@ npm run db:generate
 npm run db:migrate:deploy
 npm run db:seed
 npm run admin:create:dev
-npm run verify:pilot-v5
+npm run verify:production
 ```
 
 Frontend:
@@ -245,7 +245,7 @@ cd clincomm-final/frontend
 npm run dev
 npm run build
 npm run preview
-npm run verify:pilot-v5
+npm run verify:production
 ```
 
 Docker services for local development:
@@ -268,20 +268,20 @@ cd ../frontend
 npm run build
 ```
 
-Pilot verification scripts:
+Production verification scripts:
 
 ```bash
 cd clincomm-final/backend
-npm run verify:pilot-v5
+npm run verify:production
 
 cd ../frontend
-npm run verify:pilot-v5
+npm run verify:production
 ```
 
-Manual school-pilot smoke test:
+Manual production smoke test:
 
 1. Log in as admin.
-2. Confirm readiness checks in the admin overview.
+2. Confirm system health checks in the admin overview.
 3. Create or confirm one educator account.
 4. Create or confirm student accounts.
 5. Create a cohort and add students.
@@ -308,7 +308,7 @@ AI provider configuration:
 
 Evaluation integrity:
 
-- School-pilot mode expects backend-signed evaluation tokens.
+- Production mode expects backend-signed evaluation tokens.
 - Saved sessions should use server-issued evaluation results.
 - Client-supplied scores are not trusted when signed evaluation is required.
 

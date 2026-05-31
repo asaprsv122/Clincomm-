@@ -1,7 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // Privacy routes: student data export/delete request workflow
 // ─────────────────────────────────────────────────────────────
-// School pilots need an auditable way for students to request access to, or
+// Institution deployments need an auditable way for students to request access to, or
 // deletion of, their own practice records. Admins can view and fulfill requests
 // within their institution. Educators are intentionally excluded from the
 // workflow unless made admins, because data-rights handling is institutional.

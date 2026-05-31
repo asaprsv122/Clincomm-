@@ -293,7 +293,7 @@ analyticsRouter.get('/students/:userId', requireAuth, requireRole('EDUCATOR', 'A
 });
 
 
-/** Faculty review queue for pilot instructors.
+/** Faculty review queue for instructors.
  * Returns sessions that are pending or flagged, scoped to the educator's visible students.
  */
 analyticsRouter.get('/review-queue', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {

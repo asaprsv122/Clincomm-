@@ -3,7 +3,7 @@
  *
  * Production retrieval uses institution-owned, clinically approved DB chunks.
  * If an institution has no approved chunks yet, we fall back to the built-in
- * starter corpus so demos still work before reviewers upload sources.
+ * starter corpus so new tenants still work before reviewers upload sources.
  */
 
 import { prisma } from './prisma.js';

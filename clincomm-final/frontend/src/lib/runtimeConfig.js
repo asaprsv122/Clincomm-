@@ -1,9 +1,9 @@
 // ─────────────────────────────────────────────────────────────
 // Runtime feature flags
 // ─────────────────────────────────────────────────────────────
-// School pilots should run as a real authenticated tenant. Demo shortcuts and
-// local/offline persistence are opt-in so a trial does not accidentally show
-// booth/demo data or let students bypass LMS / account sign-in.
+// Production deployments should run as real authenticated tenants. Sample
+// shortcuts and local/offline persistence are opt-in so an institution-facing
+// deployment does not expose sample data or let students bypass account sign-in.
 // ─────────────────────────────────────────────────────────────
 
 function envFlag(name, defaultValue = false) {

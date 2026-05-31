@@ -334,7 +334,7 @@ export default function Login() {
           {runtimeConfig.enableDemoAccounts && (
             <div style={{ marginTop: 28, paddingTop: 20, borderTop: `1px solid ${T.grayDark}` }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
-                <div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>Demo accounts</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: T.ink }}>Sample accounts</div>
                 <code style={{ background: T.gray, padding: '3px 7px', borderRadius: 6, fontSize: 11, color: T.inkMuted }}>
                   demo1234
                 </code>

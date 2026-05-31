@@ -122,10 +122,10 @@ if (import.meta.env.DEV) {
 // http://localhost:5173/?mode=educator  → Educator console
 // http://localhost:5173/?mode=admin     → Admin console
 // http://localhost:5173/?lti=callback   → LTI launch callback (sets tokens, then routes)
-// ?demo=1 only activates anonymous demo mode when VITE_ALLOW_ANON_DEMO=true
+// ?demo=1 only activates anonymous preview mode when VITE_ALLOW_ANON_DEMO=true
 //
-// NOTE: School-pilot builds should use authenticated backend APIs. Local
-// storage remains available only for explicit demo/offline modes controlled by
+// NOTE: Production builds should use authenticated backend APIs. Local
+// storage remains available only for explicit preview/offline modes controlled by
 // runtime feature flags.
 // ─────────────────────────────────────────────────────────────
 

@@ -1,16 +1,15 @@
 // ─────────────────────────────────────────────────────────────
-// Seed: populates the "demo" institution so the educator console has
-// rich real data on first load. This is what makes the booth demo feel
-// like a mature product rather than an empty prototype.
+// Seed: populates the local sample institution so the educator console has
+// realistic data on first load.
 //
-// Isolation guarantees (important once real schools share the DB):
+// Isolation guarantees (important once production institutions share the DB):
 //   - Only touches the institution with shortCode='demo'. Other
-//     institutions (real schools) are never read or written.
+//     institutions are never read or written.
 //   - Refuses to run in production unless ALLOW_PRODUCTION_SEED=1.
-//   - Idempotent: re-running wipes *only* the demo institution's rows
+//   - Idempotent: re-running wipes *only* the sample institution's rows
 //     and rebuilds them, using scoped deletes (not global deleteMany).
 //
-// Creates (inside the demo institution):
+// Creates (inside the sample institution):
 //   - 1 admin, 2 educators
 //   - 2 cohorts (M3 Spring, M4 Spring) × ~30 students each
 //   - 3–8 completed sessions per student with realistic score distributions
@@ -592,46 +591,46 @@ function gaussian(mean: number, stdev: number): number {
 }
 function clamp(x: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, x)); }
 
-const DEMO_SHORTCODE = 'demo';
+const SAMPLE_SHORTCODE = 'demo';
 
 async function main() {
   // Production safety: refuse to seed in production unless explicitly overridden.
-  // Even with override, the wipe below is scoped to shortCode='demo', so real
-  // school data in other institutions is never touched.
+  // Even with override, the wipe below is scoped to shortCode='demo', so
+  // production data in other institutions is never touched.
   if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PRODUCTION_SEED !== '1') {
     console.error('❌  Refusing to seed in production (NODE_ENV=production).');
-    console.error('   To re-seed the demo institution on a production DB, set');
+    console.error('   To re-seed the sample institution on a production DB, set');
     console.error('   ALLOW_PRODUCTION_SEED=1. Only data belonging to');
-    console.error(`   shortCode="${DEMO_SHORTCODE}" is affected; other institutions are never touched.`);
+    console.error(`   shortCode="${SAMPLE_SHORTCODE}" is affected; other institutions are never touched.`);
     process.exit(1);
   }
 
-  console.log('🌱  Seeding demo institution...');
+  console.log('Seeding sample institution...');
   rngState = 42; // reset for determinism
 
-  // Scoped wipe: only the demo institution's data. Explicit ordered deletes
+  // Scoped wipe: only the sample institution's data. Explicit ordered deletes
   // so restrict FKs (Review.author, Cohort.educator, Assignment.author,
   // AuditLog.actor) don't block the cascade.
-  const existing = await prisma.institution.findUnique({ where: { shortCode: DEMO_SHORTCODE } });
+  const existing = await prisma.institution.findUnique({ where: { shortCode: SAMPLE_SHORTCODE } });
   if (existing) {
-    console.log(`  ↻  Existing demo institution found — wiping its rows only`);
-    const demoUsers = await prisma.user.findMany({
+    console.log(`  Existing sample institution found - wiping its rows only`);
+    const sampleUsers = await prisma.user.findMany({
       where: { institutionId: existing.id },
       select: { id: true },
     });
-    const demoUserIds = demoUsers.map(u => u.id);
+    const sampleUserIds = sampleUsers.map(u => u.id);
 
     await prisma.auditLog.deleteMany({
-      where: { OR: [{ institutionId: existing.id }, { actorId: { in: demoUserIds } }] },
+      where: { OR: [{ institutionId: existing.id }, { actorId: { in: sampleUserIds } }] },
     });
-    // Catch reviews on demo sessions AND reviews authored by demo users.
+    // Catch reviews on sample sessions AND reviews authored by sample users.
     // The second clause matters because a prior seed bug could have let a
-    // demo educator write a review on another institution's session.
+    // sample educator write a review on another institution's session.
     await prisma.review.deleteMany({
       where: {
         OR: [
           { session: { user: { institutionId: existing.id } } },
-          { authorId: { in: demoUserIds } },
+          { authorId: { in: sampleUserIds } },
         ],
       },
     });
@@ -655,9 +654,9 @@ async function main() {
 
   // ── Institution ──
   // In production, each institution's admin sets their own API key via
-  // POST /api/admin/llm-config. The seed script bootstraps the demo
+  // POST /api/admin/llm-config. The seed script bootstraps the sample
   // institution with whatever ANTHROPIC_KEY is in the env (or OpenAI / Google
-  // if those are preferred) so the booth demo works immediately.
+  // if those are preferred) so local sample data works immediately.
   const seedProvider: 'anthropic' | 'openai' | 'google' | null =
     process.env.ANTHROPIC_KEY ? 'anthropic'
     : process.env.OPENAI_KEY ? 'openai'
@@ -671,14 +670,14 @@ async function main() {
 
   const institution = await prisma.institution.create({
     data: {
-      name: 'ClinComm Demo College',
-      shortCode: DEMO_SHORTCODE,
+      name: 'ClinComm Sample College',
+      shortCode: SAMPLE_SHORTCODE,
       department: 'Division of Clinical Simulation',
       country: 'TW',
       ...(seedProvider && seedKey ? {
         llmProvider:     seedProvider,
         llmApiKeyCipher: encryptField(seedKey),
-        llmMonthlyBudgetUsd: 50,   // $50 soft cap — demo safety
+        llmMonthlyBudgetUsd: 50,   // $50 soft cap for sample data
       } : {}),
     },
   });
@@ -857,7 +856,7 @@ async function main() {
 
   // ── A few sample reviews (educator comments on specific sessions) ──
   // Scope to this institution's sessions — otherwise in a multi-tenant DB
-  // the demo educator could end up reviewing another school's sessions.
+  // the sample educator could end up reviewing another institution's sessions.
   const recentSessions = await prisma.session.findMany({
     where: { user: { institutionId: institution.id } },
     orderBy: { completedAt: 'desc' },
@@ -876,7 +875,7 @@ async function main() {
   console.log(`  ✓ 6 sample reviews`);
 
   console.log('\n✅  Seed complete.\n');
-  console.log(`  Institution shortCode: ${DEMO_SHORTCODE}`);
+  console.log(`  Institution shortCode: ${SAMPLE_SHORTCODE}`);
   console.log('  Login credentials (password: demo1234):');
   console.log(`    Admin:    admin@clincomm.demo`);
   console.log(`    Educator: educator@clincomm.demo`);

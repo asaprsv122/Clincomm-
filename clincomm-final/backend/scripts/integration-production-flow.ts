@@ -23,8 +23,8 @@ async function main() {
   const { getScenarioDefinition, DEFAULT_EVALUATION_VERSION } = scenarios;
 
   const suffix = Math.random().toString(36).slice(2, 8);
-  const shortCode = `pilot-${suffix}`;
-  const password = 'PilotFlow123!';
+  const shortCode = `ops-${suffix}`;
+  const password = 'ProductionFlow123!';
   const server = app.listen(0);
   await once(server, 'listening');
   const address = server.address();
@@ -56,12 +56,12 @@ async function main() {
   try {
     const institution = await prisma.institution.create({
       data: {
-        name: `Pilot Flow Test ${suffix}`,
+        name: `Operations Flow Test ${suffix}`,
         shortCode,
         department: 'Clinical Skills',
         country: 'US',
         llmProvider: 'anthropic',
-        // Non-secret placeholder; readiness only checks presence, and this
+        // Non-secret placeholder; system health only checks presence, and this
         // integration test does not decrypt or call the provider.
         llmApiKeyCipher: 'test-cipher-placeholder',
         llmDefaultModel: 'test-model',
@@ -71,12 +71,12 @@ async function main() {
     institutionId = institution.id;
     const passwordHash = await argon2.hash(password);
     const [admin, educator, student] = await Promise.all([
-      prisma.user.create({ data: { institutionId, email: `admin-${suffix}@example.edu`, displayName: 'Pilot Admin', role: 'ADMIN', passwordHash } }),
-      prisma.user.create({ data: { institutionId, email: `educator-${suffix}@example.edu`, displayName: 'Pilot Educator', role: 'EDUCATOR', passwordHash } }),
-      prisma.user.create({ data: { institutionId, email: `student-${suffix}@example.edu`, displayName: 'Pilot Student', role: 'STUDENT', studentNumber: `P-${suffix}`, passwordHash } }),
+      prisma.user.create({ data: { institutionId, email: `admin-${suffix}@example.edu`, displayName: 'Operations Admin', role: 'ADMIN', passwordHash } }),
+      prisma.user.create({ data: { institutionId, email: `educator-${suffix}@example.edu`, displayName: 'Operations Educator', role: 'EDUCATOR', passwordHash } }),
+      prisma.user.create({ data: { institutionId, email: `student-${suffix}@example.edu`, displayName: 'Operations Student', role: 'STUDENT', studentNumber: `S-${suffix}`, passwordHash } }),
     ]);
     const cohort = await prisma.cohort.create({
-      data: { institutionId, name: 'Pilot Cohort', term: 'Test', educatorId: educator.id },
+      data: { institutionId, name: 'Operations Cohort', term: 'Test', educatorId: educator.id },
     });
     await prisma.cohortMember.create({ data: { cohortId: cohort.id, userId: student.id } });
 
@@ -98,7 +98,7 @@ async function main() {
 
     const readiness = await http('GET', '/api/admin/readiness', adminLogin.accessToken);
     if (!readiness.checks?.some((c: Json) => c.id === 'server-evaluation' && c.status === 'pass')) {
-      throw new Error('Readiness did not report backend-signed evaluation as pass');
+      throw new Error('System health did not report backend-signed evaluation as pass');
     }
 
     const catalog = await http('GET', '/api/scenarios', studentLogin.accessToken);
@@ -224,7 +224,7 @@ async function main() {
       throw new Error('Practice sessions remain after delete request fulfillment');
     }
 
-    console.log('Pilot flow integration test passed.');
+    console.log('Production operations integration test passed.');
   } finally {
     if (institutionId) {
       await prisma.institution.delete({ where: { id: institutionId } }).catch(() => {});

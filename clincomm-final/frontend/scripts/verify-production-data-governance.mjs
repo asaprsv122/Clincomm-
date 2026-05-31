@@ -14,7 +14,7 @@ assertIncludes('frontend/src/Admin.jsx', 'PrivacyRequestsView', 'privacy request
 assertIncludes('frontend/src/Admin.jsx', '/api/privacy/requests', 'privacy requests API usage');
 assertIncludes('frontend/src/Admin.jsx', 'fulfill-delete', 'delete fulfillment action');
 assertIncludes('frontend/src/Admin.jsx', 'export.json', 'student data export action');
-assertIncludes('frontend/src/Admin.jsx', 'openDataRequests', 'readiness data request count');
-assertIncludes('frontend/package.json', 'verify:pilot-v4', 'pilot v4 frontend verify script');
+assertIncludes('frontend/src/Admin.jsx', 'openDataRequests', 'system health data request count');
+assertIncludes('frontend/package.json', 'verify:production', 'production frontend verify script');
 
-console.log('Pilot v4 frontend gates verified.');
+console.log('Production frontend data-governance gates verified.');

@@ -12,7 +12,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => tokens.getUser());
   const [loading, setLoading] = useState(true);
 
-  // Re-fetch /me on mount. School-pilot builds keep access tokens in memory,
+  // Re-fetch /me on mount. Production builds keep access tokens in memory,
   // so a page reload may have no JS-readable token even though HttpOnly auth
   // cookies are still valid. If there is no cached identity, show the login
   // screen immediately and let cookie rehydration finish in the background.
