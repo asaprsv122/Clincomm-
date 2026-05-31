@@ -12,8 +12,8 @@ mustInclude('src/routes/scenarios.ts', "scenariosRouter.get('/',", 'scenario cat
 mustInclude('src/index.ts', "app.use('/api/scenarios', scenariosRouter)", 'scenario catalog route mount');
 mustInclude('src/lib/evaluationTokens.ts', 'scenarioVersion: z.string().optional()', 'evaluation token scenarioVersion claim');
 mustInclude('src/routes/evaluations.ts', 'evaluationVersion: DEFAULT_EVALUATION_VERSION', 'evaluation version token signing');
-mustInclude('src/routes/sessions.ts', 'scenario_version_mismatch', 'session scenario version mismatch guard');
-mustInclude('src/routes/sessions.ts', 'evaluationModel: verifiedClaims?.model', 'session evaluation model trace');
+mustInclude('src/services/sessionService.ts', 'scenario_version_mismatch', 'session scenario version mismatch guard');
+mustInclude('src/services/sessionService.ts', 'evaluationModel: verifiedClaims?.model', 'session evaluation model trace');
 mustInclude('prisma/schema.prisma', 'scenarioVersion String', 'session scenarioVersion column');
 mustInclude('prisma/schema.prisma', 'scenarioVersions Json?', 'assignment scenarioVersions snapshot column');
 mustInclude('prisma/migrations/20260428030000_scenario_rubric_versioning/migration.sql', 'evaluationVersion', 'scenario/rubric migration');

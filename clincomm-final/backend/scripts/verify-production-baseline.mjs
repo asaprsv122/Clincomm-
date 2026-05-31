@@ -11,8 +11,8 @@ function assertIncludes(rel, needle, label = needle) {
 
 assertIncludes('backend/src/index.ts', "'/api/evaluations'", 'evaluations router mount');
 assertIncludes('backend/src/routes/evaluations.ts', 'signEvaluationToken', 'signed backend evaluation token');
-assertIncludes('backend/src/routes/sessions.ts', 'EVALUATION_REQUIRE_SIGNED', 'signed evaluation requirement');
-assertIncludes('backend/src/routes/sessions.ts', 'transcriptHash', 'transcript hash verification');
+assertIncludes('backend/src/services/sessionService.ts', 'EVALUATION_REQUIRE_SIGNED', 'signed evaluation requirement');
+assertIncludes('backend/src/services/sessionService.ts', 'transcriptHash', 'transcript hash verification');
 assertIncludes('backend/src/lib/env.ts', 'EVALUATION_REQUIRE_SIGNED', 'evaluation integrity env flag');
 assertIncludes('backend/prisma/migrations/20260428000000_initial/migration.sql', 'CREATE TABLE "Session"', 'initial Prisma migration');
 
