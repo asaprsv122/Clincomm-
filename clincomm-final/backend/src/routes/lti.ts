@@ -39,6 +39,7 @@ import {
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { audit } from '../middleware/audit.js';
 import { createAuthSessionTokens, setAuthCookies } from '../lib/authSessions.js';
+import { asyncRoute } from '../lib/http.js';
 
 export const ltiRouter = Router();
 
@@ -89,17 +90,15 @@ function frontendLtiCallbackUrl(code: string): string {
 }
 
 // ─────────── JWKS — platforms fetch this to verify our signed JWTs ───────────
-ltiRouter.get('/jwks', async (_req, res, next) => {
-  try {
-    const platforms = await prisma.ltiPlatform.findMany({
-      select: { toolPublicKey: true, toolKid: true },
-    });
-    const keys = await Promise.all(
-      platforms.map((p) => publicKeyToJwk(p.toolPublicKey, p.toolKid))
-    );
-    res.json({ keys });
-  } catch (err) { next(err); }
-});
+ltiRouter.get('/jwks', asyncRoute(async (_req, res) => {
+  const platforms = await prisma.ltiPlatform.findMany({
+    select: { toolPublicKey: true, toolKid: true },
+  });
+  const keys = await Promise.all(
+    platforms.map((p) => publicKeyToJwk(p.toolPublicKey, p.toolKid))
+  );
+  res.json({ keys });
+}));
 
 // ─────────── Step 1 — OIDC login initiation ───────────
 // Platforms call this via GET or POST. Must respond with 302 to platform's /authorize.
@@ -156,12 +155,15 @@ async function handleLoginInit(params: Record<string, any>, res: any) {
   res.redirect(302, authUrl.toString());
 }
 
-ltiRouter.get('/login',  async (req, res, next) => { try { await handleLoginInit(req.query as any, res); } catch (e) { next(e); } });
-ltiRouter.post('/login', async (req, res, next) => { try { await handleLoginInit(req.body, res); } catch (e) { next(e); } });
+ltiRouter.get('/login', asyncRoute(async (req, res) => {
+  await handleLoginInit(req.query as any, res);
+}));
+ltiRouter.post('/login', asyncRoute(async (req, res) => {
+  await handleLoginInit(req.body, res);
+}));
 
 const exchangeSchema = z.object({ code: z.string().min(32) });
-ltiRouter.post('/exchange', async (req, res, next) => {
-  try {
+ltiRouter.post('/exchange', asyncRoute(async (req, res) => {
     const { code } = exchangeSchema.parse(req.body);
     const payload = await consumeLaunchCode(code);
     if (!payload) {
@@ -175,12 +177,10 @@ ltiRouter.post('/exchange', async (req, res, next) => {
     const responsePayload = { ...payload };
     delete responsePayload.refreshToken;
     res.json(responsePayload);
-  } catch (err) { next(err); }
-});
+}));
 
 // ─────────── Step 2 — Launch (OIDC callback with id_token) ───────────
-ltiRouter.post('/launch', async (req, res, next) => {
-  try {
+ltiRouter.post('/launch', asyncRoute(async (req, res) => {
     const { id_token, state } = req.body;
     if (!id_token || !state) throw new HttpError(400, 'Missing id_token or state');
 
@@ -279,7 +279,8 @@ ltiRouter.post('/launch', async (req, res, next) => {
         refreshToken,
         deepLinkToken: dlToken,
       });
-      return res.redirect(302, frontendLtiCallbackUrl(code));
+      res.redirect(302, frontendLtiCallbackUrl(code));
+      return;
     }
 
     // Normal resource launch — redirect to frontend with tokens + context
@@ -305,8 +306,7 @@ ltiRouter.post('/launch', async (req, res, next) => {
       target: String(custom.assignment_id || ''),
     });
     res.redirect(302, frontendLtiCallbackUrl(code));
-  } catch (err) { next(err); }
-});
+}));
 
 // ─────────── Step 3 — Deep Linking: teacher selects content ───────────
 // Called by frontend picker after teacher chooses scenarios/assignments.
@@ -320,8 +320,7 @@ const dlSelectSchema = z.object({
   })).min(1),
 });
 
-ltiRouter.post('/deep-linking/select', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
-  try {
+ltiRouter.post('/deep-linking/select', requireAuth, requireRole('EDUCATOR', 'ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const body = dlSelectSchema.parse(req.body);
     // Decode unverified only to find which platform's public key should verify
@@ -398,12 +397,10 @@ ltiRouter.post('/deep-linking/select', requireAuth, requireRole('EDUCATOR', 'ADM
       formField: 'JWT',
       formValue: responseJwt,
     });
-  } catch (err) { next(err); }
-});
+}));
 
 // ─────────── Sync roster from platform (NRPS) ───────────
-ltiRouter.post('/roster/sync', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
-  try {
+ltiRouter.post('/roster/sync', requireAuth, requireRole('EDUCATOR', 'ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const { cohortId, membershipsUrl, platformId } = req.body;
     const platform = await prisma.ltiPlatform.findFirst({
@@ -462,12 +459,10 @@ ltiRouter.post('/roster/sync', requireAuth, requireRole('EDUCATOR', 'ADMIN'), as
 
     await audit(req, 'lti.roster.sync', { type: 'cohort', id: cohort.id, metadata: { created, added, skipped } });
     res.json({ created, added, skipped, total: members.length });
-  } catch (err) { next(err); }
-});
+}));
 
 // ─────────── Push score to gradebook (AGS) ───────────
-ltiRouter.post('/score/:assignmentId', requireAuth, async (req, res, next) => {
-  try {
+ltiRouter.post('/score/:assignmentId', requireAuth, asyncRoute(async (req, res) => {
     const auth = req.auth!;
     if (auth.role !== 'STUDENT') throw new HttpError(403, 'Only students can post their own score');
     const assignment = await prisma.assignment.findFirst({
@@ -508,5 +503,4 @@ ltiRouter.post('/score/:assignmentId', requireAuth, async (req, res, next) => {
       metadata: { score: avg, max: assignment.ltiMaxScore },
     });
     res.json({ ok: true, scoreGiven: avg, scoreMaximum: assignment.ltiMaxScore });
-  } catch (err) { next(err); }
-});
+}));
