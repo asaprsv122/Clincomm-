@@ -25,6 +25,7 @@
     "test:production-flow": "tsx scripts/integration-production-flow.ts",
     "verify:data-governance": "node scripts/verify-production-data-governance.mjs",
     "verify:production": "node scripts/verify-production-release.mjs",
+    "smoke:production": "node scripts/smoke-production.mjs",
     "rag:import:pdfs": "tsx scripts/import-rag-pdfs.ts"
   },
   "dependencies": {
