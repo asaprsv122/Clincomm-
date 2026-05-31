@@ -1,0 +1,35 @@
+# Environment variables and secrets
+**/.env
+**/.env.*
+!**/.env.example
+!**/.env.*.example
+
+# Dependencies
+**/node_modules/
+
+# Build outputs
+**/dist/
+**/build/
+**/.next/
+**/out/
+**/release/
+
+# Logs and test artifacts
+*.log
+**/npm-debug.log*
+**/yarn-debug.log*
+**/yarn-error.log*
+**/coverage/
+
+# Caches and temporary files
+**/.tmp/
+**/.cache/
+**/.vite/
+**/.wrangler/
+**/.dev.vars
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+**/.vscode/
+**/.idea/
