@@ -6,6 +6,8 @@ import ExcelJS from 'exceljs';
 import PDFDocument from 'pdfkit';
 import type { Response } from 'express';
 import { prisma } from '../lib/prisma.js';
+import type { AuthClaims } from '../lib/jwt.js';
+import { HttpError } from '../middleware/auth.js';
 
 // ───────── Shared palette ─────────
 const C = {
@@ -84,6 +86,38 @@ function streamCsv(res: Response, filename: string, headers: string[], rows: unk
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.end(`\ufeff${csvBody}`);
+}
+
+export async function findExportableCohort(auth: AuthClaims, cohortId: string) {
+  const cohort = await prisma.cohort.findFirst({
+    where: { id: cohortId, institutionId: auth.institutionId },
+  });
+  if (!cohort) throw new HttpError(404);
+  if (auth.role === 'EDUCATOR' && cohort.educatorId !== auth.sub) {
+    throw new HttpError(403, 'Only the cohort educator can export');
+  }
+  return cohort;
+}
+
+export async function findExportableStudent(auth: AuthClaims, userId: string) {
+  if (auth.role === 'STUDENT' && userId !== auth.sub) {
+    throw new HttpError(403, 'Students may only export their own report');
+  }
+
+  const user = await prisma.user.findFirst({
+    where: { id: userId, institutionId: auth.institutionId },
+    include: {
+      memberships: { include: { cohort: { select: { educatorId: true } } } },
+    },
+  }) as any;
+  if (!user) throw new HttpError(404);
+
+  if (auth.role === 'EDUCATOR' && userId !== auth.sub) {
+    const shared = user.memberships.some((membership: any) => membership.cohort.educatorId === auth.sub);
+    if (!shared) throw new HttpError(403);
+  }
+
+  return user;
 }
 
 function masteryLevel(score: number | null | undefined): string {
