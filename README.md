@@ -32,9 +32,9 @@ Frontend:
 
 - React 18
 - Vite
-- TypeScript
+- JavaScript / JSX
 - lucide-react
-- Recharts
+- Recharts, lazy-loaded for student progress charts
 
 Infrastructure:
 
@@ -49,9 +49,22 @@ Infrastructure:
 ClinComm/
 +-- render.yaml
 `-- clincomm-final/
-    |-- backend/    Express + TypeScript + Prisma + PostgreSQL
-    `-- frontend/   React + Vite + TypeScript
+    |-- backend/
+    |   |-- src/routes/      Thin Express route handlers
+    |   |-- src/services/    Auth, sessions, evaluations, admin, RAG, exports
+    |   |-- src/lib/         Prisma, LLM, crypto, scenarios, RAG retrieval
+    |   |-- prisma/          Schema and migrations
+    |   `-- scripts/         Verification, production flow, smoke checks
+    `-- frontend/
+        |-- src/App.jsx      Main student shell and session flow
+        |-- src/Admin.jsx    Admin workspace
+        |-- src/Educator.jsx Educator workspace
+        |-- src/features/    Student feature modules
+        |-- src/components/  Shared UI components
+        `-- src/lib/         API client, auth, schemas, theme, runtime config
 ```
+
+Backend routes now delegate most business logic to services. API URLs and response shapes are intentionally kept stable for the deployed frontend.
 
 Primary backend mounts:
 
@@ -206,8 +219,8 @@ https://clincomm-expo-api.onrender.com
 Current frontend deployment:
 
 ```text
-https://clincomm.pages.dev
 https://d9ca1913.clincomm.pages.dev
+https://clincomm.pages.dev
 ```
 
 Production frontend environment:
@@ -235,7 +248,22 @@ npm run db:generate
 npm run db:migrate:deploy
 npm run db:seed
 npm run admin:create:dev
+npm run verify:baseline
+npm run verify:review-workflow
+npm run verify:system-health
+npm run verify:data-governance
 npm run verify:production
+```
+
+Production smoke test:
+
+```powershell
+cd clincomm-final/backend
+$env:SMOKE_BASE_URL="https://clincomm-expo-api.onrender.com"
+$env:SMOKE_INSTITUTION_SHORT_CODE="your-school-code"
+$env:SMOKE_ADMIN_EMAIL="admin@example.edu"
+$env:SMOKE_ADMIN_PASSWORD="your-admin-password"
+npm run smoke:production
 ```
 
 Frontend:
@@ -272,11 +300,36 @@ Production verification scripts:
 
 ```bash
 cd clincomm-final/backend
+npm run verify:baseline
+npm run verify:review-workflow
+npm run verify:system-health
+npm run verify:data-governance
 npm run verify:production
 
 cd ../frontend
 npm run verify:production
 ```
+
+Production smoke script:
+
+```bash
+cd clincomm-final/backend
+SMOKE_BASE_URL=https://clincomm-expo-api.onrender.com \
+SMOKE_INSTITUTION_SHORT_CODE=your-school-code \
+SMOKE_ADMIN_EMAIL=admin@example.edu \
+SMOKE_ADMIN_PASSWORD=your-admin-password \
+npm run smoke:production
+```
+
+The smoke script checks:
+
+- `/health`
+- `/api/auth/login`
+- `/api/auth/me`
+- `/api/cohorts`
+- `/api/assignments`
+- `/api/admin/readiness`
+- `/api/admin/llm-health`
 
 Manual production smoke test:
 
@@ -332,3 +385,8 @@ Rate limits and scaling:
 - `LLM_MAX_CONCURRENT` limits concurrent upstream LLM requests.
 - `REDIS_URL` enables shared rate limiting for multi-instance or higher-traffic deployments.
 - Without Redis, rate limiting is process-local.
+
+API compatibility:
+
+- Current API responses intentionally keep their existing shapes, for example `{ user }`, `{ sessions }`, `{ assignments }`, and `{ error }`.
+- Do not switch to a global `{ success, data, error }` envelope without a coordinated frontend migration and full regression test.
