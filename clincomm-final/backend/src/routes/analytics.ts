@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { HttpError, requireAuth, requireRole } from '../middleware/auth.js';
 import { studentVisibilityWhere } from '../lib/accessControl.js';
+import { asyncRoute } from '../lib/http.js';
 
 export const analyticsRouter = Router();
 
@@ -10,8 +11,7 @@ export const analyticsRouter = Router();
  * Institution overview — replaces the hardcoded Overview data in the educator console.
  * Returns: kpis, class trend (weekly), scenario heatmap, technique utilization, top students.
  */
-analyticsRouter.get('/overview', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
-  try {
+analyticsRouter.get('/overview', requireAuth, requireRole('EDUCATOR', 'ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const cohortId = req.query.cohortId as string | undefined;
 
@@ -143,8 +143,7 @@ analyticsRouter.get('/overview', requireAuth, requireRole('EDUCATOR', 'ADMIN'), 
       scenarioHeatmap,
       topStudents,
     });
-  } catch (err) { next(err); }
-});
+}));
 
 /**
  * Technique utilization across the institution (or a single cohort).
@@ -178,8 +177,7 @@ function canonicalise(raw: string): string | null {
   return null; // unknown — ignored in aggregation
 }
 
-analyticsRouter.get('/techniques', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
-  try {
+analyticsRouter.get('/techniques', requireAuth, requireRole('EDUCATOR', 'ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const cohortId = req.query.cohortId as string | undefined;
 
@@ -242,12 +240,10 @@ analyticsRouter.get('/techniques', requireAuth, requireRole('EDUCATOR', 'ADMIN')
     });
 
     res.json({ totalSessions, techniques });
-  } catch (err) { next(err); }
-});
+}));
 
 /** Per-student detail dashboard. */
-analyticsRouter.get('/students/:userId', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
-  try {
+analyticsRouter.get('/students/:userId', requireAuth, requireRole('EDUCATOR', 'ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const user = await prisma.user.findFirst({
       where: { id: req.params.userId as string, institutionId: auth.institutionId, role: 'STUDENT' },
@@ -289,15 +285,13 @@ analyticsRouter.get('/students/:userId', requireAuth, requireRole('EDUCATOR', 'A
       },
       recentSessions: sessions.slice(0, 20),
     });
-  } catch (err) { next(err); }
-});
+}));
 
 
 /** Faculty review queue for instructors.
  * Returns sessions that are pending or flagged, scoped to the educator's visible students.
  */
-analyticsRouter.get('/review-queue', requireAuth, requireRole('EDUCATOR', 'ADMIN'), async (req, res, next) => {
-  try {
+analyticsRouter.get('/review-queue', requireAuth, requireRole('EDUCATOR', 'ADMIN'), asyncRoute(async (req, res) => {
     const auth = req.auth!;
     const status = z.enum(['PENDING', 'FLAGGED', 'REVIEWED', 'ALL']).catch('ALL').parse(req.query.status);
     const limit = z.coerce.number().int().min(1).max(200).catch(50).parse(req.query.limit);
@@ -331,5 +325,4 @@ analyticsRouter.get('/review-queue', requireAuth, requireRole('EDUCATOR', 'ADMIN
     });
 
     res.json({ sessions });
-  } catch (err) { next(err); }
-});
+}));
