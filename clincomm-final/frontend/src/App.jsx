@@ -8,14 +8,25 @@ import {
   AlertOctagon, BookMarked, Zap, ArrowRight, Menu, X as XIcon,
   Stethoscope, Scissors, Truck, HandHeart, Flower2, Pill, Hourglass
 } from 'lucide-react';
-import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, ResponsiveContainer,
-  RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
-  BarChart, Bar, Tooltip
-} from 'recharts';
 import CaseSheetPanel from './components/CaseSheetPanel.jsx';
 import { CASE_SHEET_CACHE, fallbackCaseSheetFor, generateCaseSheet } from './lib/caseSheet.js';
 import { runtimeConfig } from './lib/runtimeConfig.js';
+
+const lazyRechart = (name) => React.lazy(() => import('recharts').then((module) => ({ default: module[name] })));
+const LineChart = lazyRechart('LineChart');
+const Line = lazyRechart('Line');
+const XAxis = lazyRechart('XAxis');
+const YAxis = lazyRechart('YAxis');
+const CartesianGrid = lazyRechart('CartesianGrid');
+const ResponsiveContainer = lazyRechart('ResponsiveContainer');
+const RadarChart = lazyRechart('RadarChart');
+const PolarGrid = lazyRechart('PolarGrid');
+const PolarAngleAxis = lazyRechart('PolarAngleAxis');
+const PolarRadiusAxis = lazyRechart('PolarRadiusAxis');
+const Radar = lazyRechart('Radar');
+const BarChart = lazyRechart('BarChart');
+const Bar = lazyRechart('Bar');
+const Tooltip = lazyRechart('Tooltip');
 
 // ─────────────────────────────────────────────────────────────
 // Design tokens
@@ -5901,6 +5912,7 @@ function Progress({ t, records }) {
         </div>
       </section>
       <section className="pad-page-body" style={{ background: T.gray }}>
+        <React.Suspense fallback={null}>
         <div className="grid-2" style={{ maxWidth: 1080, margin: '0 auto' }}>
           <ChartCard title={t('chart_trend')}>
             <ResponsiveContainer width="100%" height={220}>
@@ -5952,6 +5964,7 @@ function Progress({ t, records }) {
             </div>
           </ChartCard>
         </div>
+        </React.Suspense>
       </section>
     </div>
   );
