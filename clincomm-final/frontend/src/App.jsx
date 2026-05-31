@@ -5,7 +5,7 @@ import {
   Search, Loader2, Check, Cloud, Wind, Eye, Wine, Activity, Utensils,
   Users, ArrowUpRight, ThumbsUp, Target, Mic, MicOff, Volume2, VolumeX,
   AlertTriangle, Languages, GitCompare, User2, Baby, UserX, Gamepad2,
-  AlertOctagon, BookMarked, Zap, ArrowRight, Menu, X as XIcon,
+  AlertOctagon, BookMarked, Zap, Menu, X as XIcon,
   Stethoscope, Scissors, Truck, HandHeart, Flower2, Pill, Hourglass
 } from 'lucide-react';
 import CaseSheetPanel from './components/CaseSheetPanel.jsx';
@@ -14,8 +14,8 @@ import { runtimeConfig } from './lib/runtimeConfig.js';
 import { T } from './lib/theme.js';
 import StudentAssignments from './features/student/Assignments.jsx';
 import StudentRecords from './features/student/Records.jsx';
-import StudentScenarioCard from './features/student/ScenarioCard.jsx';
 import StudentLibrary from './features/student/Library.jsx';
+import StudentDashboard from './features/student/Dashboard.jsx';
 
 const ProgressCharts = React.lazy(() => import('./features/student/ProgressCharts.jsx'));
 
@@ -4390,9 +4390,19 @@ export default function App() {
               <Loader2 size={22} color={T.inkMuted} className="spin" />
             </div>
           ) : view === 'dashboard' ? (
-            <Dashboard records={records} t={t} locale={locale} onStart={startSession}
-                       onViewRecord={openRecord}
-                       setView={setView} />
+            <StudentDashboard
+              records={records}
+              t={t}
+              locale={locale}
+              onStart={startSession}
+              onViewRecord={openRecord}
+              setView={setView}
+              scenarios={SCENARIOS}
+              categories={CATEGORIES}
+              categoryFallback={CATEGORY_FALLBACK}
+              difficulty={DIFFICULTY}
+              scenarioField={scenarioField}
+            />
           ) : view === 'library' ? (
             <StudentLibrary
               t={t}
@@ -4850,156 +4860,6 @@ function ProfileModal({ user, t, onClose, onSaved }) {
 
 // ─────────────────────────────────────────────────────────────
 // Dashboard — now starts with a Hero section, then principles, then content
-// ─────────────────────────────────────────────────────────────
-function Dashboard({ records, t, locale, onStart, onViewRecord, setView }) {
-  const stats = useMemo(() => {
-    const total = records.length;
-    const avg = total ? (records.reduce((s, r) => s + (r.scores?.overall || 0), 0) / total).toFixed(1) : '0.0';
-    const mins = records.reduce((s, r) => s + (r.duration || 0), 0);
-    return { total, avg, mins };
-  }, [records]);
-
-  const featured = SCENARIOS.slice(0, 3);
-  const recent = records.slice(0, 3);
-
-  return (
-    <div className="fade-up">
-      {/* HERO */}
-      <section className="pad-hero" style={{ background: T.white }}>
-        <div style={{ maxWidth: 1080, margin: '0 auto' }}>
-          <div className="kicker" style={{ marginBottom: 14 }}>{t('hero_kicker')}</div>
-          <h1 className="display hero-title" style={{ margin: 0, color: T.ink, whiteSpace: 'pre-line' }}>
-            {t('hero_title')}
-          </h1>
-          <p className="body hero-sub" style={{ color: T.inkMuted, marginTop: 20, maxWidth: 640, fontWeight: 400, lineHeight: 1.35, letterSpacing: '-0.011em' }}>
-            {t('hero_sub')}
-          </p>
-          <div style={{ marginTop: 32, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button onClick={() => setView('library')} className="pill pill-primary focus-ring"
-              style={{ padding: '12px 26px', fontSize: 15, fontWeight: 500, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-              {t('hero_cta_try')} <ArrowRight size={14} />
-            </button>
-            <button onClick={() => onStart(SCENARIOS.find(s => s.id === 'anxiety-james'))} className="pill pill-outline focus-ring"
-              style={{ padding: '12px 26px', fontSize: 15, cursor: 'pointer' }}>
-              {t('hero_cta_demo')}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* THREE PRINCIPLES */}
-      <section className="pad-section" style={{ background: T.white }}>
-        <div style={{ maxWidth: 1080, margin: '0 auto' }}>
-          <h2 className="title section-title" style={{ margin: 0, color: T.ink, marginBottom: 32 }}>{t('three_principles')}</h2>
-          <div className="grid-3">
-            {[
-              { icon: Users, title: t('p1_title'), body: t('p1_body') },
-              { icon: Target, title: t('p2_title'), body: t('p2_body') },
-              { icon: GitCompare, title: t('p3_title'), body: t('p3_body') },
-            ].map((x, i) => {
-              const Icon = x.icon;
-              return (
-                <div key={i} className="card-soft" style={{ padding: 28 }}>
-                  <div style={{ width: 44, height: 44, borderRadius: 12, background: T.blueTint,
-                                display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: 18 }}>
-                    <Icon size={20} color={T.blue} strokeWidth={2} />
-                  </div>
-                  <h3 className="subhead" style={{ fontSize: 18, margin: 0, color: T.ink, marginBottom: 6 }}>{x.title}</h3>
-                  <p className="body" style={{ fontSize: 14, color: T.inkSoft, margin: 0 }}>{x.body}</p>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-
-      {/* FEATURED SCENARIOS */}
-      <section className="pad-section" style={{ background: T.gray }}>
-        <div style={{ maxWidth: 1080, margin: '0 auto' }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 24, gap: 12, flexWrap: 'wrap' }}>
-            <h2 className="title section-title" style={{ margin: 0, color: T.ink }}>{t('featured')}</h2>
-            <button onClick={() => setView('library')} className="focus-ring"
-              style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0,
-                       color: T.blueLink, fontSize: 14,
-                       display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              {t('browse_all')} <ChevronRight size={14} />
-            </button>
-          </div>
-          <div className="grid-3">
-            {featured.map(s => (
-              <StudentScenarioCard
-                key={s.id}
-                scenario={s}
-                onStart={onStart}
-                t={t}
-                locale={locale}
-                compact
-                categories={CATEGORIES}
-                categoryFallback={CATEGORY_FALLBACK}
-                difficulty={DIFFICULTY}
-                scenarioField={scenarioField}
-              />
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* USER STATS + RECENT */}
-      {records.length > 0 && (
-        <section className="pad-section" style={{ background: T.white, paddingBottom: 80 }}>
-          <div style={{ maxWidth: 1080, margin: '0 auto' }}>
-            <h2 className="title section-title" style={{ margin: 0, color: T.ink, marginBottom: 24 }}>Your stats</h2>
-            <div className="grid-3" style={{ marginBottom: 32 }}>
-              <div className="card-soft" style={{ padding: 24 }}>
-                <div className="num" style={{ fontSize: 36, color: T.ink, lineHeight: 1, marginBottom: 6 }}>{stats.total}</div>
-                <div className="caption" style={{ fontSize: 12, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Sessions</div>
-              </div>
-              <div className="card-soft" style={{ padding: 24 }}>
-                <div className="num" style={{ fontSize: 36, color: T.ink, lineHeight: 1, marginBottom: 6 }}>{stats.avg}</div>
-                <div className="caption" style={{ fontSize: 12, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Average / 10</div>
-              </div>
-              <div className="card-soft" style={{ padding: 24 }}>
-                <div className="num" style={{ fontSize: 36, color: T.ink, lineHeight: 1, marginBottom: 6 }}>{stats.mins}</div>
-                <div className="caption" style={{ fontSize: 12, color: T.inkMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Minutes trained</div>
-              </div>
-            </div>
-
-            <h2 className="title" style={{ fontSize: 24, margin: 0, color: T.ink, marginBottom: 16 }}>{t('recent')}</h2>
-            <div className="grid-3">
-              {recent.map(r => {
-                const cat = CATEGORIES[r.category] || CATEGORY_FALLBACK; const Icon = cat.icon;
-                return (
-                  <button key={r.id} onClick={() => onViewRecord(r)} className="card focus-ring"
-                    style={{ padding: 24, textAlign: 'left', border: 'none', cursor: 'pointer', boxShadow: T.cardShadow }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-                      <Icon size={14} color={T.inkMuted} strokeWidth={1.75} />
-                      <span className="caption" style={{ fontSize: 12, color: T.inkMuted }}>{t(cat.labelKey)}</span>
-                    </div>
-                    <div className="subhead" style={{ fontSize: 16, color: T.ink, marginBottom: 10, lineHeight: 1.3 }}>{r.title}</div>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                      <div className="caption" style={{ fontSize: 12, color: T.inkMuted }}>
-                        {r.duration} {t('min_unit')} · {new Date(r.completedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                      </div>
-                      {r.scores?.overall != null && (
-                        <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 2 }}>
-                          <span className="num" style={{ fontSize: 17, color: T.blue }}>{r.scores.overall}</span>
-                          <span className="caption" style={{ fontSize: 11, color: T.inkMuted }}>/10</span>
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-      )}
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Scenario card
 // ─────────────────────────────────────────────────────────────
 function RecordDetail({ t, record, onBack, onRetry, onRetrySave }) {
   const cat = CATEGORIES[record.category] || CATEGORY_FALLBACK; const Icon = cat.icon;
