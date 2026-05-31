@@ -43,9 +43,9 @@ adminRouter.get('/institution', requireRole('EDUCATOR', 'ADMIN'), async (req, re
 });
 
 
-// ─────────── School pilot readiness ───────────
-// Gives institution admins a concise, non-secret checklist before inviting a
-// school cohort to a real pilot. This is intentionally scoped to the current
+// ─────────── Operational health check ───────────
+// Gives institution admins a concise, non-secret checklist for production
+// tenant operations. This is intentionally scoped to the current
 // institution and avoids returning API keys or token material.
 type ReadinessStatus = 'pass' | 'warn' | 'fail';
 function readinessCheck(
@@ -124,7 +124,7 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
         env.EVALUATION_REQUIRE_SIGNED
           ? 'Session scores require a backend-issued evaluation token.'
           : 'Session scores can be accepted without a backend-issued evaluation token.',
-        env.EVALUATION_REQUIRE_SIGNED ? undefined : 'Set EVALUATION_REQUIRE_SIGNED=true before a school pilot.',
+        env.EVALUATION_REQUIRE_SIGNED ? undefined : 'Set EVALUATION_REQUIRE_SIGNED=true for production operation.',
       ),
       readinessCheck(
         'ai-provider',
@@ -154,7 +154,7 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
         'Student roster',
         studentCount >= 1 ? 'pass' : 'warn',
         `${studentCount} active student account(s).`,
-        studentCount >= 1 ? undefined : 'Import a small pilot roster before launch.',
+        studentCount >= 1 ? undefined : 'Import a student roster before assigning practice.',
       ),
       readinessCheck(
         'cohort-setup',
@@ -168,7 +168,7 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
         'LTI platform',
         ltiPlatforms >= 1 ? 'pass' : 'warn',
         `${ltiPlatforms} LTI platform registration(s).`,
-        ltiPlatforms >= 1 ? undefined : 'Register Canvas/Moodle/Blackboard if the pilot will launch from an LMS.',
+        ltiPlatforms >= 1 ? undefined : 'Register Canvas/Moodle/Blackboard if the institution launches from an LMS.',
       ),
       readinessCheck(
         'scenario-catalog',
@@ -182,14 +182,14 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
         'Student data request workflow',
         'pass',
         openDataRequests > 0 ? openDataRequests + ' open export/delete request(s).' : 'Export/delete request workflow is enabled.',
-        openDataRequests > 0 ? 'Review open privacy requests before the pilot checkpoint.' : undefined,
+        openDataRequests > 0 ? 'Review open privacy requests.' : undefined,
       ),
       readinessCheck(
         'retention',
         'Retention policy',
         env.RETENTION_PURGE_DRY_RUN_DEFAULT ? 'pass' : 'warn',
         `Sessions: ${env.SESSION_RETENTION_DAYS} days · exports: ${env.EXPORT_RETENTION_DAYS} days · purge dry-run default: ${env.RETENTION_PURGE_DRY_RUN_DEFAULT ? 'on' : 'off'}.`,
-        env.RETENTION_PURGE_DRY_RUN_DEFAULT ? undefined : 'Use dry-run as the default during pilot setup.',
+        env.RETENTION_PURGE_DRY_RUN_DEFAULT ? undefined : 'Use dry-run as the default before destructive retention purges.',
       ),
       readinessCheck(
         'migrations',
@@ -207,14 +207,14 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
           : 'Using in-process rate limiting only.',
         rateLimitStore.shared && rateLimitStore.healthy
           ? undefined
-          : (env.REDIS_URL ? 'Fix Redis connectivity before a multi-instance pilot.' : 'Set REDIS_URL to enable shared rate limiting for multi-instance or high-traffic pilots.'),
+          : (env.REDIS_URL ? 'Fix Redis connectivity before multi-instance or high-traffic operation.' : 'Set REDIS_URL to enable shared rate limiting for multi-instance or high-traffic operation.'),
       ),
       readinessCheck(
         'node-env',
         'Runtime mode',
         env.NODE_ENV === 'production' ? 'pass' : 'warn',
         `NODE_ENV=${env.NODE_ENV}.`,
-        env.NODE_ENV === 'production' ? undefined : 'Use NODE_ENV=production for a school-facing trial environment.',
+        env.NODE_ENV === 'production' ? undefined : 'Use NODE_ENV=production for a school-facing production environment.',
       ),
     ];
 
@@ -230,6 +230,7 @@ adminRouter.get('/readiness', requireRole('ADMIN'), async (req, res, next) => {
       institution: { id: inst.id, name: inst.name, shortCode: inst.shortCode },
       summary: {
         ...summary,
+        operationalReady: summary.fail === 0,
         pilotReady: summary.fail === 0,
       },
       counts: {
@@ -844,7 +845,7 @@ adminRouter.get('/audit', requireRole('ADMIN'), async (req, res, next) => {
 });
 
 // ─────────── Privacy / retention controls ───────────
-// These endpoints help school pilots answer basic data-governance questions
+// These endpoints help institutions answer basic data-governance questions
 // without adding a separate admin UI yet. Purge is dry-run by default and
 // requires an explicit confirmation string before destructive execution.
 adminRouter.get('/privacy/retention', requireRole('ADMIN'), async (req, res, next) => {

@@ -293,20 +293,20 @@ const STRINGS = {
   rag_upload_error: { en: 'Could not upload PDF.', zh: '無法上傳 PDF。' },
   rag_uploaded: { en: (n) => `Uploaded ${n} PDF(s).`, zh: (n) => `已上傳 ${n} 份 PDF。` },
 
-  // Pilot readiness
-  readiness_title: { en: 'Pilot readiness checklist', zh: '試用準備檢查表' },
-  readiness_subtitle: { en: 'Use this before inviting a school cohort. It checks real tenant setup, not demo data.', zh: '邀請學校班級前使用；檢查真實租戶設定，而非展示資料。' },
+  // Operational health
+  readiness_title: { en: 'System health check', zh: '系統健康檢查' },
+  readiness_subtitle: { en: 'Monitor production tenant setup, AI, data governance, and operational safeguards.', zh: '檢查正式租戶、AI、資料治理與系統維運設定是否正常。' },
   readiness_ready: { en: 'No blocking issues', zh: '沒有阻擋問題' },
   readiness_not_ready: { en: 'Blocking setup needed', zh: '仍有必要設定' },
   readiness_pass: { en: 'Pass', zh: '通過' },
   readiness_warn: { en: 'Warn', zh: '提醒' },
   readiness_fail: { en: 'Fail', zh: '需修正' },
-  readiness_counts: { en: 'Pilot counts', zh: '試用統計' },
+  readiness_counts: { en: 'Operational counts', zh: '營運統計' },
   readiness_recent: { en: 'Recent sessions', zh: '近期練習' },
   readiness_review: { en: 'Review queue', zh: '待審核' },
   readiness_audit: { en: 'Audit events', zh: '稽核事件' },
   readiness_scenarios: { en: 'Scenarios', zh: '情境' },
-  readiness_error: { en: 'Could not load readiness checklist.', zh: '無法載入試用準備檢查表。' },
+  readiness_error: { en: 'Could not load system health check.', zh: '無法載入系統健康檢查。' },
 
   // Privacy requests
   privacy_title: { en: 'Student data requests.', zh: '學生資料請求。' },
@@ -337,7 +337,7 @@ const STRINGS = {
 
   // Issue reports
   issues_title: { en: 'Issue reports.', zh: '問題回報。' },
-  issues_subtitle: { en: 'Student reports from completed practice records. Use these during pilots to identify scenarios, AI replies, scoring, or translations that need revision.', zh: '學生從已完成練習紀錄送出的回報。試用期間可用來找出需要修正的情境、AI 回覆、評分或翻譯。' },
+  issues_subtitle: { en: 'Student reports from completed practice records. Use these to identify scenarios, AI replies, scoring, or translations that need revision.', zh: '學生從已完成練習紀錄送出的回報。可用來找出需要修正的情境、AI 回覆、評分或翻譯。' },
   issues_all_statuses: { en: 'All statuses', zh: '所有狀態' },
   issue_status_open: { en: 'Open', zh: '未處理' },
   issue_status_reviewed: { en: 'Reviewed', zh: '已查看' },
@@ -754,7 +754,7 @@ function readinessActionZh(check) {
   const action = check.action || '';
   switch (check.id) {
     case 'server-evaluation':
-      return '正式試用前請設定 EVALUATION_REQUIRE_SIGNED=true。';
+      return '正式上線環境請設定 EVALUATION_REQUIRE_SIGNED=true。';
     case 'ai-provider':
       return check.status === 'warn' ? '學生開始前請提高或重設每月預算。' : '請到 AI Provider 設定學校 API key。';
     case 'active-admin':
@@ -762,25 +762,25 @@ function readinessActionZh(check) {
     case 'educator-account':
       return '匯入學生前，先建立授課教師帳號。';
     case 'student-roster':
-      return '上線前先匯入一小批試用學生名冊。';
+      return '請先匯入學生名冊，讓教師可以建立班群與作業。';
     case 'cohort-setup':
       return '請至少建立一個班群並指派學生。';
     case 'lti':
-      return '如果試用會從 Canvas/Moodle/Blackboard 啟動，請先註冊 LMS。';
+      return '如果學校會從 Canvas/Moodle/Blackboard 啟動，請先註冊 LMS。';
     case 'scenario-catalog':
       return '指派練習前，請先建立正式情境目錄。';
     case 'privacy-requests':
-      return '試用檢查點前請處理開啟中的資料請求。';
+      return '請處理開啟中的資料匯出或刪除請求。';
     case 'retention':
-      return '試用設定期間建議預設使用 dry-run。';
+      return '正式維運建議先以 dry-run 檢查清除範圍。';
     case 'migrations':
       return '邀請班群前請執行 prisma migrate deploy。';
     case 'shared-rate-limit-store':
       return action.startsWith('Fix Redis')
-        ? '多實例試用前請修正 Redis 連線。'
-        : '設定 REDIS_URL，可在多實例或高流量試用時共用流量限制。';
+        ? '多實例或高流量環境請先修正 Redis 連線。'
+        : '設定 REDIS_URL，可在多實例或高流量環境共用流量限制。';
     case 'node-env':
-      return '面向學校的試用環境請使用 NODE_ENV=production。';
+      return '面向學校的正式環境請使用 NODE_ENV=production。';
     default:
       return action;
   }
