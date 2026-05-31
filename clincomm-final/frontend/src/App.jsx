@@ -13,6 +13,7 @@ import { CASE_SHEET_CACHE, fallbackCaseSheetFor, generateCaseSheet } from './lib
 import { runtimeConfig } from './lib/runtimeConfig.js';
 import { T } from './lib/theme.js';
 import StudentAssignments from './features/student/Assignments.jsx';
+import StudentRecords from './features/student/Records.jsx';
 
 const ProgressCharts = React.lazy(() => import('./features/student/ProgressCharts.jsx'));
 
@@ -4395,7 +4396,7 @@ export default function App() {
           ) : view === 'assignments' ? (
             <StudentAssignments t={t} onStart={startSession} scenarios={SCENARIOS} categories={CATEGORIES} />
           ) : view === 'records' ? (
-            <Records t={t} records={records} onOpen={openRecord} />
+            <StudentRecords t={t} records={records} onOpen={openRecord} categories={CATEGORIES} categoryFallback={CATEGORY_FALLBACK} />
           ) : view === 'progress' ? (
             <React.Suspense fallback={<ProgressFallback t={t} />}>
               <ProgressCharts t={t} records={records} categories={CATEGORIES} />
@@ -5187,66 +5188,6 @@ function Chip({ active, onClick, children }) {
 
 // ─────────────────────────────────────────────────────────────
 // Assignments — reads /api/assignments/mine (backend-only page)
-// ─────────────────────────────────────────────────────────────
-function Records({ t, records, onOpen }) {
-  return (
-    <div className="fade-up">
-      <section className="pad-page-top" style={{ background: T.white }}>
-        <div style={{ maxWidth: 1080, margin: '0 auto' }}>
-          <h1 className="display page-title" style={{ margin: 0, color: T.ink, lineHeight: 1.08 }}>{t('history_title')}</h1>
-          <p className="body page-sub" style={{ color: T.inkMuted, marginTop: 8, fontWeight: 400 }}>{t('history_sub')}</p>
-        </div>
-      </section>
-      <section className="pad-page-body" style={{ background: T.gray }}>
-        <div style={{ maxWidth: 1080, margin: '0 auto' }}>
-          {records.length === 0 ? (
-            <div className="card" style={{ padding: 80, textAlign: 'center' }}>
-              <MessageSquare size={28} color={T.inkFaint} style={{ marginBottom: 12 }} />
-              <div className="body" style={{ fontSize: 17, color: T.ink, marginBottom: 4, fontWeight: 500 }}>{t('no_recorded')}</div>
-              <div className="caption" style={{ fontSize: 13, color: T.inkMuted }}>{t('no_recorded_sub')}</div>
-            </div>
-          ) : (
-            <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-              {records.map((r, i) => {
-                const cat = CATEGORIES[r.category] || CATEGORY_FALLBACK; const Icon = cat.icon;
-                return (
-                  <button key={r.id} onClick={() => onOpen(r)} className="focus-ring"
-                    style={{ width: '100%', padding: '18px 24px', background: 'transparent', border: 'none',
-                             borderBottom: i < records.length - 1 ? '1px solid rgba(0,0,0,0.06)' : 'none',
-                             cursor: 'pointer', textAlign: 'left',
-                             display: 'flex', alignItems: 'center', gap: 16 }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'rgba(0,0,0,0.02)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                    <div style={{ width: 40, height: 40, borderRadius: 10, background: T.gray,
-                                  display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Icon size={18} color={T.ink} strokeWidth={1.75} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="subhead" style={{ fontSize: 15, color: T.ink, marginBottom: 2 }}>{r.title}</div>
-                      <div className="caption" style={{ fontSize: 12, color: T.inkMuted }}>
-                        {t(cat.labelKey)} · {new Date(r.completedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })} · {r.duration} {t('min_unit')} · {r.messageCount} {t('msg_unit')}
-                      </div>
-                    </div>
-                    {r.scores?.overall != null && (
-                      <div style={{ display: 'inline-flex', alignItems: 'baseline', gap: 2 }}>
-                        <span className="num" style={{ fontSize: 20, color: T.blue }}>{r.scores.overall}</span>
-                        <span className="caption" style={{ fontSize: 12, color: T.inkMuted }}>/10</span>
-                      </div>
-                    )}
-                    <ChevronRight size={16} color={T.inkFaint} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────
-// Record Detail (same as v3)
 // ─────────────────────────────────────────────────────────────
 function RecordDetail({ t, record, onBack, onRetry, onRetrySave }) {
   const cat = CATEGORIES[record.category] || CATEGORY_FALLBACK; const Icon = cat.icon;
