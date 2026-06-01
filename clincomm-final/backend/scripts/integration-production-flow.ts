@@ -49,7 +49,9 @@ async function main() {
     if (!res.ok) {
       throw new Error(`${method} ${path} failed ${res.status}: ${JSON.stringify(data)}`);
     }
-    return data;
+    return data && data.success === true && Object.prototype.hasOwnProperty.call(data, 'data')
+      ? data.data
+      : data;
   }
 
   let institutionId: string | null = null;

@@ -1407,9 +1407,10 @@ async function uploadRagPdf(fileRow, form) {
     try { data = JSON.parse(text); } catch { data = { text }; }
   }
   if (!res.ok) {
-    throw new Error(data?.error?.message || `POST /api/admin/rag/sources/pdf failed: ${res.status}`);
+    const errorPayload = data?.success === false ? data.error : data?.error;
+    throw new Error(errorPayload?.message || `POST /api/admin/rag/sources/pdf failed: ${res.status}`);
   }
-  return data;
+  return api.unwrap(data);
 }
 
 function RagUploadModal({ t, onClose, onUploaded }) {

@@ -15,5 +15,7 @@ assertIncludes('frontend/src/pages/Login.jsx', 'runtimeConfig.enableDemoAccounts
 assertIncludes('frontend/src/App.jsx', 'runtimeConfig.allowLocalRecordFallback', 'local record fallback gate');
 assertIncludes('frontend/src/App.jsx', '/api/evaluations/session', 'server evaluation endpoint usage');
 assertIncludes('frontend/src/features/educator/Educator.jsx', 'runtimeConfig.allowEducatorSampleData', 'educator sample-data gate');
+assertIncludes('frontend/src/lib/apiClient.js', 'unwrapApiResponse', 'API response v2 unwrap helper');
+assertIncludes('frontend/src/lib/apiClient.js', 'success === false', 'API response v2 error handling');
 
 console.log('Production frontend baseline gates verified.');

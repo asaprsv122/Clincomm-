@@ -40,6 +40,31 @@ const STORAGE_KEYS = {
 
 let memoryAccessToken = null;
 
+export function unwrapApiResponse(data) {
+  if (
+    data
+    && typeof data === 'object'
+    && typeof data.success === 'boolean'
+    && Object.prototype.hasOwnProperty.call(data, 'data')
+    && Object.prototype.hasOwnProperty.call(data, 'error')
+  ) {
+    return data.success ? data.data : data;
+  }
+  return data;
+}
+
+function apiErrorPayload(data) {
+  if (
+    data
+    && typeof data === 'object'
+    && data.success === false
+    && Object.prototype.hasOwnProperty.call(data, 'error')
+  ) {
+    return data.error || {};
+  }
+  return data?.error || {};
+}
+
 function safeLocalGet(key) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
@@ -93,7 +118,7 @@ async function refreshAccessToken() {
     body: JSON.stringify(refreshToken ? { refreshToken } : {}),
   }).then(async (res) => {
     if (!res.ok) { tokens.clear(); return null; }
-    const data = await res.json();
+    const data = unwrapApiResponse(await res.json());
     tokens.set({ accessToken: data.accessToken, refreshToken: data.refreshToken });
     return data.accessToken;
   }).catch(() => null).finally(() => { refreshPromise = null; });
@@ -137,8 +162,9 @@ async function request(method, path, { body, headers = {}, retry = true, raw = f
     try { data = JSON.parse(text); } catch { data = { text }; }
   }
   if (!res.ok) {
-    const issueText = Array.isArray(data?.error?.issues)
-      ? data.error.issues
+    const errorPayload = apiErrorPayload(data);
+    const issueText = Array.isArray(errorPayload?.issues)
+      ? errorPayload.issues
           .slice(0, 4)
           .map((issue) => {
             const field = Array.isArray(issue.path) && issue.path.length ? issue.path.join('.') : 'body';
@@ -146,13 +172,14 @@ async function request(method, path, { body, headers = {}, retry = true, raw = f
           })
           .join('; ')
       : '';
-    const message = data?.error?.message || `${method} ${path} failed: ${res.status}`;
+    const message = errorPayload?.message || `${method} ${path} failed: ${res.status}`;
     const err = new Error(issueText ? `${message}: ${issueText}` : message);
     err.status = res.status;
-    err.code = data?.error?.code;
+    err.code = errorPayload?.code;
     err.data = data;
     throw err;
   }
+  data = unwrapApiResponse(data);
   if (schema) {
     const parsed = schema.safeParse(data);
     if (!parsed.success) {
@@ -182,6 +209,7 @@ export const api = {
   },
   hasCachedIdentity: () => tokens.hasCachedIdentity(),
   accessStorageMode: () => tokens.accessStorageMode(),
+  unwrap: unwrapApiResponse,
 
   // Download a file stream (for xlsx/pdf) — returns a Blob, triggers download
   download: async (path, filename) => {

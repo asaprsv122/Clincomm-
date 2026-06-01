@@ -388,5 +388,8 @@ Rate limits and scaling:
 
 API compatibility:
 
-- Current API responses intentionally keep their existing shapes, for example `{ user }`, `{ sessions }`, `{ assignments }`, and `{ error }`.
-- Do not switch to a global `{ success, data, error }` envelope without a coordinated frontend migration and full regression test.
+- JSON responses under `/api/*` use the v2 envelope:
+  `{ success: true, data, error: null }` or `{ success: false, data: null, error }`.
+- The frontend `apiClient` unwraps v2 responses, so page code can still work with domain objects such as `{ user }`, `{ sessions }`, and `{ assignments }`.
+- Streaming/download endpoints and provider-compatible proxy endpoints stay raw:
+  `/api/exports/*`, `/api/privacy/*/export.json`, `/api/proxy/*`, `/health`, and `/lti/*`.

@@ -22,6 +22,7 @@ import { privacyRouter } from './routes/privacy.js';
 import { scenariosRouter } from './routes/scenarios.js';
 import { callLLMResilient, LLMError, llmErrorHttpResponse, providerForModel, estimateCost, type LLMMessage, type Provider } from './lib/llm.js';
 import { rateLimit, createConcurrencyLimiter, setRateLimitStore } from './middleware/rateLimit.js';
+import { responseEnvelope } from './middleware/responseEnvelope.js';
 import { RedisRateLimitStore } from './lib/redisRateLimitStore.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
 import { audit } from './middleware/audit.js';
@@ -67,6 +68,7 @@ app.use((_req, res, next) => {
   }
   next();
 });
+app.use(responseEnvelope);
 
 // ── Middleware ──
 app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }));
