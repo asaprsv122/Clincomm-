@@ -22,6 +22,7 @@
     "verify:baseline": "node scripts/verify-production-baseline.mjs",
     "verify:review-workflow": "node scripts/verify-production-review.mjs",
     "verify:system-health": "node scripts/verify-production-system-health.mjs",
+    "test:unit": "npm run build && node --experimental-vm-modules ./node_modules/jest/bin/jest.js --runInBand",
     "test:production-flow": "tsx scripts/integration-production-flow.ts",
     "verify:data-governance": "node scripts/verify-production-data-governance.mjs",
     "verify:production": "node scripts/verify-production-release.mjs",
@@ -30,6 +31,7 @@
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
+    "@sentry/node": "^10.55.0",
     "argon2": "^0.41.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -50,6 +52,7 @@
     "@types/express": "^5.0.0",
     "@types/node": "^22.9.0",
     "@types/pdfkit": "^0.13.5",
+    "jest": "^30.4.2",
     "prisma": "^5.22.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3"

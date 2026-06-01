@@ -24,6 +24,8 @@ import { callLLMResilient, LLMError, llmErrorHttpResponse, providerForModel, est
 import { rateLimit, createConcurrencyLimiter, setRateLimitStore } from './middleware/rateLimit.js';
 import { responseEnvelope } from './middleware/responseEnvelope.js';
 import { RedisRateLimitStore } from './lib/redisRateLimitStore.js';
+import { createOpenApiDocument } from './lib/openapi.js';
+import { captureException, initSentry } from './lib/sentry.js';
 import { requireAuth, requireRole } from './middleware/auth.js';
 import { audit } from './middleware/audit.js';
 import { decryptField } from './lib/crypto.js';
@@ -35,13 +37,17 @@ import { retryBackground } from './lib/retry.js';
 // Why: request handlers use .catch(log) for fire-and-forget writes (audit, usage), but a
 // library-level unhandled rejection should fail fast so the process manager can restart.
 process.on('unhandledRejection', (reason) => {
+  captureException(reason, { fatal: true, type: 'unhandledRejection' });
   logger.fatal({ reason: reason instanceof Error ? reason.stack : reason }, 'Unhandled promise rejection');
   process.exit(1);
 });
 process.on('uncaughtException', (err) => {
+  captureException(err, { fatal: true, type: 'uncaughtException' });
   logger.fatal({ err: err.stack }, 'Uncaught exception');
   process.exit(1);
 });
+
+initSentry();
 
 if (env.REDIS_URL) {
   const redisRateLimitStore = new RedisRateLimitStore(env.REDIS_URL);
@@ -102,6 +108,31 @@ app.get('/health', async (_req, res) => {
   } catch {
     res.status(503).json({ ok: false, name: env.TOOL_NAME, time: new Date().toISOString(), db: 'disconnected' });
   }
+});
+
+app.get('/api/docs/openapi.json', (_req, res) => {
+  res.json(createOpenApiDocument(env.TOOL_BASE_URL));
+});
+
+app.get('/api/docs', (_req, res) => {
+  res.type('html').send(`<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ClinComm API Docs</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; margin: 40px; color: #1d1d1f; }
+    code { background: #f5f5f7; padding: 2px 6px; border-radius: 6px; }
+    a { color: #0066cc; }
+  </style>
+</head>
+<body>
+  <h1>ClinComm API Docs</h1>
+  <p>OpenAPI JSON is available at <a href="/api/docs/openapi.json"><code>/api/docs/openapi.json</code></a>.</p>
+  <p>Authenticated endpoints use Bearer JWT or the backend HttpOnly auth cookie.</p>
+</body>
+</html>`);
 });
 
 app.use('/api/auth', authRouter);

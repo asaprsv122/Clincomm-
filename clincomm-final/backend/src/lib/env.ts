@@ -61,6 +61,11 @@ const schema = z.object({
   EXPORT_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   RETENTION_PURGE_DRY_RUN_DEFAULT: envBoolean.default(true),
 
+  SENTRY_DSN: z.string().url().optional(),
+  SENTRY_ENVIRONMENT: z.string().optional(),
+  SENTRY_RELEASE: z.string().optional(),
+  SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
+
   REDIS_URL: z.string().optional(),
 });
 

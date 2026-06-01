@@ -12,7 +12,17 @@
 
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import * as Sentry from '@sentry/react';
 import { runtimeConfig } from './lib/runtimeConfig.js';
+
+if (runtimeConfig.sentryDsn) {
+  Sentry.init({
+    dsn: runtimeConfig.sentryDsn,
+    environment: runtimeConfig.sentryEnvironment,
+    release: runtimeConfig.sentryRelease || undefined,
+    tracesSampleRate: runtimeConfig.sentryTracesSampleRate,
+  });
+}
 
 // ─────────────────────────────────────────────────────────────
 // 1. window.storage shim
@@ -151,6 +161,13 @@ const LTI = params.get('lti');
 class ErrorBoundary extends React.Component {
   constructor(props) { super(props); this.state = { error: null }; }
   static getDerivedStateFromError(error) { return { error }; }
+  componentDidCatch(error, info) {
+    if (runtimeConfig.sentryDsn) {
+      Sentry.captureException(error, {
+        extra: { componentStack: info?.componentStack },
+      });
+    }
+  }
   render() {
     if (this.state.error) {
       return (

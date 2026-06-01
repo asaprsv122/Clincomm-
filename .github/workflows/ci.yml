@@ -31,10 +31,8 @@ jobs:
           --health-retries 5
     defaults:
       run:
-        working-directory: backend
+        working-directory: clincomm-final/backend
     env:
-      # CI includes a disposable Postgres service so migrations and the pilot-flow
-      # integration test exercise the real Prisma schema.
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci?schema=public
       JWT_SECRET: ci_jwt_secret_please_replace_in_real_env_12345678901234567890
       FIELD_ENCRYPTION_KEY: ci_field_encryption_key_please_replace_12345678901234567890
@@ -47,38 +45,39 @@ jobs:
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: backend/package-lock.json
+          cache-dependency-path: clincomm-final/backend/package-lock.json
       - run: npm ci
       - run: npx prisma validate
       - run: npx prisma generate
-      - run: npm run verify:school-trial
-      - run: npm run verify:pilot-v2
-      - run: npm run verify:pilot-v3
-      - run: npm run verify:pilot-v4
-      - run: npm run verify:pilot-v5
+      - run: npm run test:unit
+      - run: npm run verify:baseline
+      - run: npm run verify:review-workflow
+      - run: npm run verify:system-health
+      - run: npm run verify:data-governance
+      - run: npm run verify:production
       - run: npm audit --audit-level=high --omit=dev
       - run: npx prisma migrate deploy
-      - run: npm run test:pilot-flow
+      - run: npm run test:production-flow
       - run: npm run build
 
   frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: frontend
+        working-directory: clincomm-final/frontend
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: clincomm-final/frontend/package-lock.json
       - run: npm ci
       - run: npm run verify:case-sheet
-      - run: npm run verify:school-trial
-      - run: npm run verify:pilot-v2
-      - run: npm run verify:pilot-v3
-      - run: npm run verify:pilot-v4
-      - run: npm run verify:pilot-v5
+      - run: npm run verify:baseline
+      - run: npm run verify:review-workflow
+      - run: npm run verify:system-health
+      - run: npm run verify:data-governance
+      - run: npm run verify:production
       - run: npm audit --audit-level=high --omit=dev
       - run: npm run build

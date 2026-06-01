@@ -31,6 +31,7 @@ function isEnvelope(value: unknown): value is ApiEnvelope {
 function shouldEnvelope(req: Request, res: Response): boolean {
   if (!req.path.startsWith('/api/')) return false;
   if (req.method === 'HEAD') return false;
+  if (req.path.startsWith('/api/docs')) return false;
   if (req.path.startsWith('/api/proxy/')) return false;
   if (req.path.startsWith('/api/exports/')) return false;
   if (res.getHeader('Content-Disposition')) return false;

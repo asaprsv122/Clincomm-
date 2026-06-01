@@ -42,6 +42,8 @@ Infrastructure:
 - Render PostgreSQL
 - Optional Redis shared rate limiting
 - Cloudflare Pages or another static host for the Vite frontend
+- GitHub Actions CI
+- Optional Sentry error tracking
 
 ## Architecture
 
@@ -86,6 +88,8 @@ Primary backend mounts:
 - `/api/scenarios`
 - `/api/proxy/llm`
 - `/api/proxy/status`
+- `/api/docs`
+- `/api/docs/openapi.json`
 - `/lti`
 
 ## Installation / Local Development
@@ -161,6 +165,10 @@ Important backend variables:
 - `LLM_ALLOW_CLIENT_MODEL_OVERRIDE`
 - `LLM_ALLOW_RAG_OPTOUT`
 - `REDIS_URL` optional
+- `SENTRY_DSN` optional
+- `SENTRY_ENVIRONMENT` optional
+- `SENTRY_RELEASE` optional
+- `SENTRY_TRACES_SAMPLE_RATE` optional
 - `SESSION_RETENTION_DAYS`
 - `EXPORT_RETENTION_DAYS`
 - `RETENTION_PURGE_DRY_RUN_DEFAULT`
@@ -184,6 +192,10 @@ Important frontend variables:
 - `VITE_REQUIRE_SERVER_EVALUATION`
 - `VITE_DEFAULT_INSTITUTION_CODE`
 - `VITE_ACCESS_TOKEN_STORAGE`
+- `VITE_SENTRY_DSN` optional
+- `VITE_SENTRY_ENVIRONMENT` optional
+- `VITE_SENTRY_RELEASE` optional
+- `VITE_SENTRY_TRACES_SAMPLE_RATE` optional
 
 Recommended production frontend settings:
 
@@ -246,6 +258,7 @@ Backend:
 cd clincomm-final/backend
 npm run dev
 npm run build
+npm run test:unit
 npm run start
 npm run db:generate
 npm run db:migrate:deploy
@@ -256,6 +269,7 @@ npm run verify:review-workflow
 npm run verify:system-health
 npm run verify:data-governance
 npm run verify:production
+npm audit --audit-level=high --omit=dev
 ```
 
 Production smoke test:
@@ -281,6 +295,7 @@ npm run verify:production
 npm run verify:review-workflow
 npm run verify:system-health
 npm run verify:data-governance
+npm audit --audit-level=high --omit=dev
 ```
 
 Docker services for local development:
@@ -298,6 +313,7 @@ Build checks:
 ```bash
 cd clincomm-final/backend
 npm run build
+npm run test:unit
 
 cd ../frontend
 npm run build
@@ -312,6 +328,7 @@ npm run verify:review-workflow
 npm run verify:system-health
 npm run verify:data-governance
 npm run verify:production
+npm audit --audit-level=high --omit=dev
 
 cd ../frontend
 npm run verify:baseline
@@ -319,7 +336,19 @@ npm run verify:production
 npm run verify:review-workflow
 npm run verify:system-health
 npm run verify:data-governance
+npm audit --audit-level=high --omit=dev
 ```
+
+CI:
+
+- GitHub Actions workflow: `.github/workflows/ci.yml`
+- Backend job runs Prisma validation/generation, unit tests, production gates, high-severity audit, migrations, production-flow integration test, and build.
+- Frontend job runs verification gates, high-severity audit, and build.
+
+API documentation:
+
+- Human entry point: `/api/docs`
+- Raw OpenAPI JSON: `/api/docs/openapi.json`
 
 Production smoke script:
 
@@ -370,6 +399,13 @@ AI provider configuration:
 - Admin diagnostics test primary and backup providers.
 - AI health events show recent conversation, evaluation, diagnostic, and fallback-provider events.
 
+Sentry error tracking:
+
+- Backend uses `SENTRY_DSN` when configured.
+- Frontend uses `VITE_SENTRY_DSN` when configured.
+- Leave DSN variables blank to disable Sentry without code changes.
+- Do not send API keys, passwords, or full transcripts to Sentry.
+
 Evaluation integrity:
 
 - Production mode expects backend-signed evaluation tokens.
@@ -403,4 +439,4 @@ API compatibility:
   `{ success: true, data, error: null }` or `{ success: false, data: null, error }`.
 - The frontend `apiClient` unwraps v2 responses, so page code can still work with domain objects such as `{ user }`, `{ sessions }`, and `{ assignments }`.
 - Streaming/download endpoints and provider-compatible proxy endpoints stay raw:
-  `/api/exports/*`, `/api/privacy/*/export.json`, `/api/proxy/*`, `/health`, and `/lti/*`.
+  `/api/exports/*`, `/api/privacy/*/export.json`, `/api/proxy/*`, `/api/docs/*`, `/health`, and `/lti/*`.

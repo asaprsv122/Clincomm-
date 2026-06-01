@@ -3,6 +3,7 @@ import { verifyToken, type AuthClaims } from '../lib/jwt.js';
 import { ACCESS_COOKIE } from '../lib/authSessions.js';
 import { logger } from '../lib/logger.js';
 import { HttpError } from '../lib/http.js';
+import { captureException } from '../lib/sentry.js';
 
 export { HttpError };
 
@@ -49,7 +50,7 @@ export function requireRole(...roles: Array<AuthClaims['role']>) {
 }
 
 /** Error handler — must be registered LAST on the app. */
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof HttpError) {
     res.status(err.status).json({ error: { message: err.message, code: err.code } });
     return;
@@ -59,6 +60,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(400).json({ error: { message: 'Validation failed', issues: (err as any).issues } });
     return;
   }
+  captureException(err, { method: req.method, path: req.path });
   logger.error({ err: err instanceof Error ? err.stack : err }, '[unhandled]');
   res.status(500).json({ error: { message: 'Internal server error' } });
 }
