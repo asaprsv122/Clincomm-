@@ -7,8 +7,8 @@ function mustInclude(file, needle, label = needle) {
 
 mustInclude('src/features/student/scenarioCatalog.js', "SCENARIO_CATALOG_VERSION = '2026.04-production'", 'frontend scenario catalog version');
 mustInclude('src/features/student/scenarioCatalog.js', 'RAW_SCENARIOS.map', 'frontend scenario version enrichment');
-mustInclude('src/features/student/App.jsx', 'scenarioVersion: record.scenarioVersion', 'session save scenarioVersion payload');
-mustInclude('src/features/student/App.jsx', 'rubricVersion: record.rubricVersion', 'session save rubricVersion payload');
+mustInclude('src/features/student/recordStore.js', 'scenarioVersion: record.scenarioVersion', 'session save scenarioVersion payload');
+mustInclude('src/features/student/recordStore.js', 'rubricVersion: record.rubricVersion', 'session save rubricVersion payload');
 mustInclude('src/features/admin/Admin.jsx', 'actorFilter', 'audit actor filter');
 mustInclude('src/features/admin/Admin.jsx', 'targetTypeFilter', 'audit target type filter');
 mustInclude('src/features/admin/Admin.jsx', 'format: \'csv\'', 'audit CSV export request');
