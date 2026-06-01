@@ -56,15 +56,18 @@ ClinComm/
     |   |-- prisma/          Schema and migrations
     |   `-- scripts/         Verification, production flow, smoke checks
     `-- frontend/
-        |-- src/App.jsx      Main student shell and session flow
-        |-- src/Admin.jsx    Admin workspace
-        |-- src/Educator.jsx Educator workspace
-        |-- src/features/    Student feature modules
+        |-- src/App.jsx      Thin wrapper for the student app
+        |-- src/Admin.jsx    Thin wrapper for the admin workspace
+        |-- src/Educator.jsx Thin wrapper for the educator workspace
+        |-- src/features/
+        |   |-- student/     Student shell, session, records, assignments, catalog
+        |   |-- admin/       Admin workspace, controls, institution operations
+        |   `-- educator/    Educator workspace and review workflow
         |-- src/components/  Shared UI components
         `-- src/lib/         API client, auth, schemas, theme, runtime config
 ```
 
-Backend routes now delegate most business logic to services. API URLs and response shapes are intentionally kept stable for the deployed frontend.
+Backend routes delegate most business logic to services. Frontend entry files stay thin and route to feature modules. API URLs are intentionally kept stable for the deployed frontend.
 
 Primary backend mounts:
 
@@ -273,7 +276,11 @@ cd clincomm-final/frontend
 npm run dev
 npm run build
 npm run preview
+npm run verify:baseline
 npm run verify:production
+npm run verify:review-workflow
+npm run verify:system-health
+npm run verify:data-governance
 ```
 
 Docker services for local development:
@@ -307,7 +314,11 @@ npm run verify:data-governance
 npm run verify:production
 
 cd ../frontend
+npm run verify:baseline
 npm run verify:production
+npm run verify:review-workflow
+npm run verify:system-health
+npm run verify:data-governance
 ```
 
 Production smoke script:
