@@ -12,8 +12,8 @@ function assertIncludes(rel, needle, label = needle) {
 assertIncludes('frontend/src/lib/runtimeConfig.js', 'allowAnonymousDemo', 'anonymous preview feature flag');
 assertIncludes('frontend/src/main.jsx', 'runtimeConfig.allowAnonymousDemo', 'anonymous preview gate');
 assertIncludes('frontend/src/pages/Login.jsx', 'runtimeConfig.enableDemoAccounts', 'sample account gate');
-assertIncludes('frontend/src/App.jsx', 'runtimeConfig.allowLocalRecordFallback', 'local record fallback gate');
-assertIncludes('frontend/src/App.jsx', '/api/evaluations/session', 'server evaluation endpoint usage');
+assertIncludes('frontend/src/features/student/App.jsx', 'runtimeConfig.allowLocalRecordFallback', 'local record fallback gate');
+assertIncludes('frontend/src/features/student/App.jsx', '/api/evaluations/session', 'server evaluation endpoint usage');
 assertIncludes('frontend/src/features/educator/Educator.jsx', 'runtimeConfig.allowEducatorSampleData', 'educator sample-data gate');
 assertIncludes('frontend/src/lib/apiClient.js', 'unwrapApiResponse', 'API response v2 unwrap helper');
 assertIncludes('frontend/src/lib/apiClient.js', 'success === false', 'API response v2 error handling');
