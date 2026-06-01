@@ -1,13 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import {
-  Home, BookOpen, History, BarChart3, ChevronLeft, ChevronRight,
-  Clock, MessageSquare, TrendingUp, Heart, Brain, Shield, Sparkles,
-  Search, Loader2, Check, Cloud, Wind, Eye, Wine, Activity, Utensils,
-  Users, ArrowUpRight, ThumbsUp, Target, Mic, MicOff, Volume2, VolumeX,
-  AlertTriangle, Languages, GitCompare, User2, Baby, UserX, Gamepad2,
-  AlertOctagon, BookMarked, Zap, Menu, X as XIcon,
-  Stethoscope, Scissors, Truck, HandHeart, Flower2, Pill, Hourglass
-} from 'lucide-react';
+import { Loader2, Menu } from 'lucide-react';
 import { runtimeConfig } from '../../lib/runtimeConfig.js';
 import { T } from '../../lib/theme.js';
 import StudentAssignments from './Assignments.jsx';
