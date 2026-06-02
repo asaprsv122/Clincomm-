@@ -13,6 +13,11 @@ const envBoolean = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+const envOptionalUrl = z.preprocess((value) => {
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  return value;
+}, z.string().url().optional());
+
 const schema = z.object({
   PORT: z.coerce.number().default(4000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -61,7 +66,7 @@ const schema = z.object({
   EXPORT_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   RETENTION_PURGE_DRY_RUN_DEFAULT: envBoolean.default(true),
 
-  SENTRY_DSN: z.string().url().optional(),
+  SENTRY_DSN: envOptionalUrl,
   SENTRY_ENVIRONMENT: z.string().optional(),
   SENTRY_RELEASE: z.string().optional(),
   SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0),
